@@ -90,6 +90,7 @@ export default function GeminiStudio() {
       const out = await api.createImage({
         provider, model: imageModel, prompt: imagePrompt,
         size: ratio, resolution, images: refs.map((item) => item.url),
+        wait: true,
       });
       setImageJob(out.job);
       toast('定妆人物图已生成', 'ok');

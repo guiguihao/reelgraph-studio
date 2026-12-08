@@ -1026,6 +1026,7 @@ export default function Canvas() {
         const out = await api.createImage({
           provider, model: node.data?.model || providerInfo.defaults?.image,
           prompt, images, size: node.data?.size || '9:16', resolution: node.data?.resolution || '1K',
+          wait: true,
         });
         updateNode(node.id, { url: out.job?.mediaUrl, jobId: out.job?.id, prompt, provider, model: out.job?.params?.model || node.data?.model });
         refresh();

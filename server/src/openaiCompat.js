@@ -173,13 +173,23 @@ export function createOpenAICompatProvider({
     return selected;
   }
 
-  async function generateText({ messages, model, temperature = 0.75, maxOutputTokens = 8192, jsonMode = false }) {
+  async function generateText({ messages, model, temperature = 0.75, maxOutputTokens = 8192, jsonMode = false, images = [] }) {
     const selected = textModelOf(model);
     const clean = (messages || [])
       .filter((item) => item && ['system', 'user', 'assistant'].includes(item.role))
       .map((item) => ({ role: item.role, content: String(item.content || '').slice(0, 30000) }))
       .filter((item) => item.content);
     if (!clean.length) throw new Error(`${providerName()} 文本请求缺少用户内容`);
+    const vision = Array.isArray(images) ? images.filter(Boolean).slice(0, 6) : [];
+    if (vision.length) {
+      const last = clean[clean.length - 1];
+      if (last.role !== 'user') throw new Error(`${providerName()} 多模态请求缺少用户消息`);
+      const parts = [{ type: 'text', text: last.content }];
+      for (const image of vision) {
+        parts.push({ type: 'image_url', image_url: { url: await sourceToDataUrl(image) } });
+      }
+      clean[clean.length - 1] = { role: 'user', content: parts };
+    }
     const baseBody = {
       model: selected,
       messages: clean,
@@ -274,6 +284,29 @@ export function createOpenAICompatProvider({
     if (/^\d{2,4}x\d{2,4}$/i.test(value)) return value;
     if (/^\d{1,2}:\d{1,2}$/.test(value)) return value;
     return '1:1';
+  }
+
+  /** 比例 + 清晰度换算成像素尺寸，供只接受 1024x1024 这类写法的端点使用。 */
+  function pixelSize(size, resolution) {
+    const value = String(size || '1:1').trim();
+    if (/^\d{2,4}x\d{2,4}$/i.test(value)) return value;
+    const base = {
+      '1:1': [1024, 1024],
+      '16:9': [1536, 864],
+      '9:16': [864, 1536],
+      '4:3': [1152, 864],
+      '3:4': [864, 1152],
+    }[value] || [1024, 1024];
+    const scale = resolution === '4K' ? 4 : resolution === '2K' ? 2 : 1;
+    let width = base[0] * scale;
+    let height = base[1] * scale;
+    // 多数端点长边上限 4096，超出时等比缩回，避免直接 400
+    const overflow = Math.max(width, height) / 4096;
+    if (overflow > 1) {
+      width = Math.round(width / overflow / 2) * 2;
+      height = Math.round(height / overflow / 2) * 2;
+    }
+    return `${width}x${height}`;
   }
 
   function qualityOf(resolution) {
@@ -457,11 +490,24 @@ export function createOpenAICompatProvider({
     if (images.length) {
       const refs = [];
       for (const image of images.slice(0, 4)) refs.push(await sourceToDataUrl(image));
-      data = await request('/images/edits', {
-        method: 'POST',
-        body: JSON.stringify({ ...basePayload, images: refs }),
-      });
-      if (!pickImageResult(data).value) throw noImageError(data);
+      const body = { ...basePayload, images: refs };
+      try {
+        data = await request('/images/edits', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (!pickImageResult(data).value) throw noImageError(data);
+      } catch (error) {
+        // 带参考图时同样允许换成像素尺寸重试一次
+        const retryable = (error?.status === 400 || error?.status === 422) && imagePayloadFallbacks;
+        const px = pixelSize(size, resolution);
+        if (!retryable || px === basePayload.size) throw error;
+        data = await request('/images/edits', {
+          method: 'POST',
+          body: JSON.stringify({ ...body, size: px }),
+        });
+        if (!pickImageResult(data).value) throw noImageError(data);
+      }
     } else {
       const variants = [{ ...basePayload }];
       if (historyDisabled) variants[0].history_disabled = true;
@@ -470,6 +516,15 @@ export function createOpenAICompatProvider({
         const withoutQuality = { ...basePayload };
         delete withoutQuality.quality;
         variants.push(withoutQuality);
+        // 只接受像素尺寸的端点：用比例 + 清晰度换算出的像素再试，避免直接丢掉用户选择
+        const px = pixelSize(size, resolution);
+        if (px !== basePayload.size) {
+          variants.push({ ...basePayload, size: px });
+          variants.push({ ...basePayload, size: px.replace('x', '*') });
+          const pxNoQuality = { ...basePayload, size: px };
+          delete pxNoQuality.quality;
+          variants.push(pxNoQuality);
+        }
         variants.push({ model: selected, prompt: trimmed });
       }
       // 魔搭等异步端点必须显式声明，否则不会返回 task_id

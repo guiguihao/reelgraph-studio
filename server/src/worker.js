@@ -207,13 +207,16 @@ export function recoverOrphanTasks() {
     const cutoff = Date.now() - 2 * 60 * 1000;
     // 1) 重启前处于同步生图/提交中但未拿到 upstream_id 的孤儿 jobs
     const stuckJobs = db.prepare(
-      "SELECT * FROM jobs WHERE status IN ('queued','processing') AND upstream_id IS NULL AND updated_at < ?"
-    ).all(cutoff);
+      "SELECT * FROM jobs WHERE status IN ('queued','processing') AND upstream_id IS NULL"
+    ).all();
     for (const row of stuckJobs) {
       const job = getJob(row.id);
       // 若属于 waiting 的画布下游节点，保留由画布调度器推进；否则若卡在 processing 则失败退款
       const nr = db.prepare("SELECT * FROM node_runs WHERE job_id = ? ORDER BY created_at DESC LIMIT 1").get(row.id);
       if (nr && ['queued', 'waiting'].includes(nr.status)) continue;
+      // 非 Muse 的图片生成在请求进程内异步完成，重启后必然丢失，不再等 2 分钟窗口
+      const lostInProcess = job?.type === 'image' && (job?.params?.provider || 'muse') !== 'muse';
+      if (!lostInProcess && row.updated_at >= cutoff) continue;
       if (job) failJob(job, '服务重启中断，积分已自动退还');
     }
     // 2) 重启前卡在 processing 的同步画布节点（geminiPrompt / geminiImage）重置回 queued 重跑

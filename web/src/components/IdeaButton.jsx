@@ -22,15 +22,16 @@ export function useIdeaWriter() {
   const [busy, setBusy] = useState('');
 
   const write = useCallback(
-    async (kind, { apply, hint = '', existing = '', provider, duration, aspect, mode } = {}) => {
+    async (kind, { apply, hint = '', existing = '', provider, duration, aspect, mode, images } = {}) => {
       if (busy) return;
       setBusy(kind);
       try {
-        const out = await api.generateIdea({ kind, hint, existing, provider, duration, aspect, mode });
+        const out = await api.generateIdea({ kind, hint, existing, provider, duration, aspect, mode, images });
         const text = String(out?.text || '').trim();
         if (!text) throw new Error('AI 没有返回内容');
         apply?.(text);
         toast(`AI 已写出${IDEA_LABEL[kind] || '内容'}`, 'ok');
+        if (out?.skipped) toast(`${out.skipped} 张参考图读取失败或体积过大，已跳过`, 'info');
       } catch (error) {
         toast(error.message || 'AI 生成失败', 'error');
       } finally {

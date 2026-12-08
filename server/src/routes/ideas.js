@@ -1,8 +1,52 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import { requireAuth } from '../auth.js';
-import { pickCanvasProvider } from '../canvasAI.js';
+import { canvasProvider } from '../canvasAI.js';
+import { CFG, MEDIA_DIR } from '../config.js';
 
 const r = Router();
+
+// 视觉请求会把图片转成 base64，体积过大会拖慢或撑爆上游
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TOTAL_IMAGE_BYTES = 16 * 1024 * 1024;
+
+const MIME_BY_EXT = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+/**
+ * 只接受站内参考图（/media、/uploads）与 data URL。
+ * 不接受任意外部 http(s) 地址：那等于让服务端替调用方抓取任意 URL。
+ */
+async function toImageSource(source) {
+  const value = String(source || '').trim();
+  if (!value) return '';
+  if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(value)) return value;
+  if (!value.startsWith('/media/') && !value.startsWith('/uploads/')) return '';
+  const isUpload = value.startsWith('/uploads/');
+  const name = path.basename(decodeURIComponent(value.split('?')[0]));
+  const file = path.join(isUpload ? path.join(CFG.dataDir, 'uploads') : MEDIA_DIR, name);
+  try {
+    const stat = await fs.promises.stat(file);
+    if (!stat.isFile()) return '';
+    const mime = MIME_BY_EXT[path.extname(name).toLowerCase()] || 'image/png';
+    const bytes = await fs.promises.readFile(file);
+    return `data:${mime};base64,${bytes.toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
+
+/** data URL 的原始字节数估算，用于体积上限判断。 */
+function sourceBytes(value) {
+  const comma = String(value).indexOf(',');
+  return comma < 0 ? 0 : Math.floor((value.length - comma - 1) * 0.75);
+}
 
 const ANGLES = [
   '城市日常', '乡镇生活', '职场压力', '校园记忆', '独自旅行',
@@ -134,24 +178,69 @@ r.post('/ideas', requireAuth, async (req, res) => {
   const aspect = ASPECTS.has(String(req.body?.aspect || '')) ? String(req.body.aspect) : '';
   const duration = normalizeDuration(req.body?.duration);
   const angle = kind === 'theme' ? ANGLES[Math.floor(Math.random() * ANGLES.length)] : '';
+  // 参考图：只读站内文件，单张 8MB、总量 16MB 上限，最多 4 张
+  const images = [];
+  let imageBytes = 0;
+  let skipped = 0;
+  for (const raw of (Array.isArray(req.body?.images) ? req.body.images : []).slice(0, 4)) {
+    const source = await toImageSource(raw);
+    if (!source) { skipped += 1; continue; }
+    const bytes = sourceBytes(source);
+    if (bytes > MAX_IMAGE_BYTES || imageBytes + bytes > MAX_TOTAL_IMAGE_BYTES) {
+      skipped += 1;
+      continue;
+    }
+    imageBytes += bytes;
+    images.push(source);
+  }
   // 增强要有原文可依据，且输出不应短于原文
   if (kind === 'enhance' && existing.length < 2) {
     return res.status(400).json({ error: '先在输入框写点内容，再点提示词增强' });
   }
   const max = kind === 'enhance' ? Math.min(1200, Math.max(160, existing.length + 80)) : spec.max;
+  const visionNote = images.length
+    ? '\n已附带参考图：人物外貌、发型、服装、场景与色调必须与图一致，不要新增图中不存在的人物或道具。'
+    : '';
   try {
-    const selected = pickCanvasProvider(req.body?.provider);
-    const out = await selected.target.generateText({
+    // 带图时按启用顺序回退：某个文本模型不支持读图时换下一个，而不是直接失败
+    const ids = ['antigravity', 'chatgpt2api', 'gemini', 'custom'];
+    const preferred = String(req.body?.provider || '');
+    const order = ids.includes(preferred) ? [preferred, ...ids.filter((id) => id !== preferred)] : ids;
+    const chain = [];
+    for (const id of order) {
+      try { chain.push(canvasProvider(id)); } catch { /* 未启用 */ }
+    }
+    if (!chain.length) {
+      throw Object.assign(new Error('没有可用的 AI Provider，请先在管理后台启用并配置一个模型端点'), { status: 503 });
+    }
+    const payload = {
       messages: [
         { role: 'system', content: spec.system },
-        { role: 'user', content: spec.user({ existing, hint, angle, aspect, duration, mode }) },
+        { role: 'user', content: `${spec.user({ existing, hint, angle, aspect, duration, mode })}${visionNote}` },
       ],
+      images,
       temperature: spec.temperature,
       maxOutputTokens: kind === 'enhance' ? 1600 : 400,
-    });
+    };
+    const tries = images.length ? chain : [chain[0]];
+    let selected = chain[0];
+    let out;
+    let lastError;
+    for (const candidate of tries) {
+      try {
+        out = await candidate.target.generateText(payload);
+        selected = candidate;
+        break;
+      } catch (error) {
+        lastError = error;
+        // 参考图本身读不到时，换 Provider 也无济于事
+        if (/参考图|下载失败|image/i.test(String(error?.message || ''))) break;
+      }
+    }
+    if (!out) throw lastError || new Error('AI 没有返回可用内容');
     const text = clipText(cleanText(out?.content), max);
     if (text.length < 2) throw Object.assign(new Error('AI 没有返回可用内容'), { status: 502 });
-    res.json({ text, kind, provider: selected.id, model: out?.model || null });
+    res.json({ text, kind, provider: selected.id, model: out?.model || null, images: images.length, skipped });
   } catch (error) {
     res.status(error.status || 502).json({ error: `AI 生成失败：${error.message}` });
   }

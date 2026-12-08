@@ -257,7 +257,7 @@ export default function Create() {
           images: refs.map((r) => r.url),
           projectId: activeProject,
         });
-        toast('图片生成已完成或入队', 'ok');
+        toast('图片已加入生成队列，完成后自动显示在画廊', 'ok');
       }
       setPrompt('');
       setRefs([]);
@@ -279,6 +279,7 @@ export default function Create() {
       mode: createMode,
       aspect: size,
       duration: createMode === 'video' ? duration : 0,
+      images: refs.map((r) => r.url),
       apply: setPrompt,
     });
   };
@@ -602,11 +603,13 @@ export default function Create() {
                         kind={createMode === 'video' ? 'videoPrompt' : 'imagePrompt'}
                         busy={ideaBusy}
                         label={createMode === 'video' ? 'AI 写视频提示词' : 'AI 写画面提示词'}
+                        title={refs.length ? `会一并分析 ${refs.length} 张参考图` : undefined}
                         onRun={() => writeIdea(createMode === 'video' ? 'videoPrompt' : 'imagePrompt', {
                           existing: prompt,
                           hint: currentProjectObj?.name || '',
                           aspect: size,
                           duration: createMode === 'video' ? duration : 0,
+                          images: refs.map((r) => r.url),
                           apply: setPrompt,
                         })}
                       />
@@ -615,7 +618,9 @@ export default function Create() {
                         icon={Sparkles}
                         busy={ideaBusy}
                         label="提示词增强"
-                        title="在现有提示词基础上扩充细节，保留原本的题材与意图"
+                        title={refs.length
+                          ? `基于当前提示词增强，并参考 ${refs.length} 张参考图`
+                          : '在现有提示词基础上扩充细节，保留原本的题材与意图'}
                         onRun={enhancePrompt}
                       />
                     </div>
@@ -732,6 +737,7 @@ export default function Create() {
                             key={res}
                             type="button"
                             onClick={() => setResolution(res)}
+                            title="Gemini 按此分辨率生成；OpenAI 兼容端点会换算成质量档位与像素尺寸，具体以端点支持为准"
                             className={clsx(
                               'rounded-md px-2 py-1 font-mono text-[11px] transition',
                               resolution === res ? 'bg-brand-500/20 font-semibold text-brand-300' : 'text-mist-400 hover:text-mist-200',
@@ -751,6 +757,7 @@ export default function Create() {
                       key={s}
                       type="button"
                       onClick={() => setSize(s)}
+                      title="画幅按比例传给模型；端点只接受像素尺寸时会自动换算"
                       className={clsx(
                         'rounded-md px-2 py-1 font-mono text-[11px] transition',
                         size === s ? 'bg-brand-500/20 font-semibold text-brand-300' : 'text-mist-400 hover:text-mist-200',

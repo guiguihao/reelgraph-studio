@@ -97,10 +97,17 @@ function normalizeMessages(messages) {
   return { system, contents };
 }
 
-export async function generateText({ messages, model, temperature = 0.75, maxOutputTokens = 8192, jsonMode = false }) {
+export async function generateText({ messages, model, temperature = 0.75, maxOutputTokens = 8192, jsonMode = false, images = [] }) {
   const selected = model || getSetting('geminiTextModel') || FALLBACK_TEXT_MODELS[0].id;
   const { system, contents } = normalizeMessages(messages);
   if (!contents.length) throw new Error('Gemini 文本请求缺少用户内容');
+  const vision = Array.isArray(images) ? images.filter(Boolean).slice(0, 6) : [];
+  if (vision.length) {
+    const last = contents[contents.length - 1];
+    const parts = [...(last.parts || [])];
+    for (const image of vision) parts.push(await imagePart(image));
+    contents[contents.length - 1] = { ...last, parts };
+  }
   const payload = {
     contents,
     generationConfig: {

@@ -54,6 +54,33 @@ function toDataUrl(localUrl) {
   return `data:${mime};base64,${b64}`;
 }
 
+/**
+ * 非 Muse 图片生成的后台执行器。
+ * 自定义端点可能是异步任务型（如魔搭 ModelScope），单个请求可能持续数分钟，
+ * 同步等待会一直挂住前端请求，也可能被反向代理超时切断，因此统一先返回任务再后台完成。
+ */
+async function runProviderImageJob({ target, job, payload, userId }) {
+  try {
+    const out = await target.generateImage(payload);
+    updateJob(job.id, {
+      status: 'completed', progress: 100, media_file: out.fileName,
+      result: JSON.stringify({
+        url: out.url, localUrl: out.url, bytes: out.bytes, mime: out.mime,
+        model: out.model, note: out.note, usage: out.usage,
+      }),
+      finished_at: Date.now(),
+    });
+  } catch (e) {
+    updateJob(job.id, { status: 'failed', error: String(e?.message || e).slice(0, 500), finished_at: Date.now() });
+    try {
+      addCredits(userId, job.cost, '任务失败退还', job.id);
+      updateJob(job.id, { refunded: 1 });
+    } catch (err) {
+      console.error('[images] 退款失败', job.id, err.message);
+    }
+  }
+}
+
 function normalizeRefs(list) {
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -220,18 +247,27 @@ r.post('/images', requireAuth, async (req, res) => {
     if (['gemini', 'antigravity', 'chatgpt2api', 'custom'].includes(params.provider)) {
       const targets = { gemini, antigravity, chatgpt2api, custom };
       const target = targets[params.provider];
-      const out = await target.generateImage({
+      const payload = {
         prompt: applyRealism(cleanPrompt, 'image'), model, size: params.size, resolution, images: refs, jobId: job.id,
-      });
-      updateJob(job.id, {
-        status: 'completed', progress: 100, media_file: out.fileName,
-        result: JSON.stringify({
-          url: out.url, localUrl: out.url, bytes: out.bytes, mime: out.mime,
-          model: out.model, note: out.note, usage: out.usage,
-        }),
-        finished_at: Date.now(),
-      });
-      return res.json({ job: getJob(job.id) });
+      };
+      // wait=true 保留同步语义（画布节点、AI 创作台需要立即拿到图片 URL）
+      if (req.body?.wait === true) {
+        const out = await target.generateImage(payload);
+        updateJob(job.id, {
+          status: 'completed', progress: 100, media_file: out.fileName,
+          result: JSON.stringify({
+            url: out.url, localUrl: out.url, bytes: out.bytes, mime: out.mime,
+            model: out.model, note: out.note, usage: out.usage,
+          }),
+          finished_at: Date.now(),
+        });
+        return res.json({ job: getJob(job.id) });
+      }
+      // 默认先回任务，再后台调用：前端立即拿到 job 并轮询进度，避免长耗时同步请求挂死
+      updateJob(job.id, { status: 'processing', progress: 15 });
+      res.json({ job: getJob(job.id) });
+      void runProviderImageJob({ target, job, payload, userId: req.user.id });
+      return;
     }
     const payload = { prompt: applyRealism(cleanPrompt, 'image'), model: 'muse-image', size: params.size };
     if (refs.length) payload.images = refs;

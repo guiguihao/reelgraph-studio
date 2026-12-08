@@ -107,12 +107,22 @@ function contentText(content) {
   return content.map((part) => typeof part === 'string' ? part : part?.text || '').filter(Boolean).join('\n').trim();
 }
 
-export async function generateText({ messages, model, temperature = 0.75, maxOutputTokens = 8192, jsonMode = false }) {
+export async function generateText({ messages, model, temperature = 0.75, maxOutputTokens = 8192, jsonMode = false, images = [] }) {
   const selected = model || getSetting('antigravityTextModel') || FALLBACK_TEXT_MODELS[0].id;
   const clean = (messages || []).filter((item) => item && ['system', 'user', 'assistant'].includes(item.role))
     .map((item) => ({ role: item.role, content: String(item.content || '').slice(0, 30000) }))
     .filter((item) => item.content);
   if (!clean.length) throw new Error('Antigravity 文本请求缺少用户内容');
+  const vision = Array.isArray(images) ? images.filter(Boolean).slice(0, 6) : [];
+  if (vision.length) {
+    const last = clean[clean.length - 1];
+    if (last.role !== 'user') throw new Error('Antigravity 多模态请求缺少用户消息');
+    const parts = [{ type: 'text', text: last.content }];
+    for (const image of vision) {
+      parts.push({ type: 'image_url', image_url: { url: await sourceToDataUrl(image) } });
+    }
+    clean[clean.length - 1] = { role: 'user', content: parts };
+  }
   const baseBody = {
     model: selected, messages: clean, temperature,
     max_tokens: maxOutputTokens, stream: false,
