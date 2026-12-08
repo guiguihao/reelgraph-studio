@@ -241,10 +241,18 @@ export default function GeminiStudio() {
                   {RATIOS.map((x) => <option key={x}>{x}</option>)}
                 </Select>
               </Field>
-              <Field label="文本模型">
-                <Select value={textModel} onChange={(e) => setTextModel(e.target.value)}>
-                  {textModels.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-                </Select>
+              <Field label="文本模型" hint={provider === 'custom' ? '自定义端点：直接填写模型 ID，不依赖模型列表。' : undefined}>
+                {provider === 'custom' || !textModels.length ? (
+                  <Input
+                    value={textModel}
+                    onChange={(e) => setTextModel(e.target.value)}
+                    placeholder="手动填写模型 ID"
+                  />
+                ) : (
+                  <Select value={textModel} onChange={(e) => setTextModel(e.target.value)}>
+                    {textModels.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+                  </Select>
+                )}
               </Field>
             </div>
 
@@ -354,10 +362,18 @@ export default function GeminiStudio() {
                   {['1K', '2K', '4K'].map((x) => <option key={x}>{x}</option>)}
                 </Select>
               </Field>
-              <Field label="生图模型">
-                <Select value={imageModel} onChange={(e) => setImageModel(e.target.value)}>
-                  {imageModels.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-                </Select>
+              <Field label="生图模型" hint={provider === 'custom' ? '自定义端点：直接填写模型 ID，不依赖模型列表。' : undefined}>
+                {provider === 'custom' || !imageModels.length ? (
+                  <Input
+                    value={imageModel}
+                    onChange={(e) => setImageModel(e.target.value)}
+                    placeholder="手动填写模型 ID"
+                  />
+                ) : (
+                  <Select value={imageModel} onChange={(e) => setImageModel(e.target.value)}>
+                    {imageModels.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+                  </Select>
+                )}
               </Field>
             </div>
 

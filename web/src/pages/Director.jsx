@@ -164,7 +164,14 @@ export default function Director() {
   useEffect(() => {
     api.productionProviders()
       .then((out) => {
-        setProviders(out.providers || []);
+        const list = out.providers || [];
+        setProviders(list);
+        // 默认 chatgpt2api 可能未启用：校正为实际可用的第一个 Provider
+        setForm((prev) => (
+          list.length && !list.some((item) => item.id === prev.provider)
+            ? { ...prev, provider: list[0].id }
+            : prev
+        ));
         if (out.voices?.length) setPresets((p) => ({ ...p, voices: out.voices }));
       })
       .catch(() => setProviders([]));

@@ -4,6 +4,7 @@ import { getSetting } from '../db.js';
 import * as gemini from '../gemini.js';
 import * as antigravity from '../antigravity.js';
 import * as chatgpt2api from '../chatgpt2api.js';
+import * as custom from '../custom.js';
 import { realismEnabled, REALISM_GENERATOR_RULES } from '../realism.js';
 
 const r = Router();
@@ -17,25 +18,32 @@ r.get('/gemini/meta', requireAuth, async (_req, res) => {
   const officialEnabled = gemini.isEnabled();
   const antigravityEnabled = antigravity.isEnabled();
   const chatgpt2apiEnabled = chatgpt2api.isEnabled();
+  const customEnabled = custom.isEnabled();
   let officialModels = { text: gemini.FALLBACK_TEXT_MODELS, image: gemini.FALLBACK_IMAGE_MODELS };
   let antigravityModels = { text: antigravity.FALLBACK_TEXT_MODELS, image: antigravity.FALLBACK_IMAGE_MODELS };
   let chatgpt2apiModels = { text: chatgpt2api.FALLBACK_TEXT_MODELS, image: chatgpt2api.FALLBACK_IMAGE_MODELS };
+  let customModels = { text: custom.FALLBACK_TEXT_MODELS, image: custom.FALLBACK_IMAGE_MODELS };
   if (officialEnabled) try { officialModels = await gemini.listModels(); } catch { /* 使用兜底列表 */ }
   if (antigravityEnabled) try { antigravityModels = await antigravity.listModels(); } catch { /* 使用兜底列表 */ }
   if (chatgpt2apiEnabled) try { chatgpt2apiModels = await chatgpt2api.listModels(); } catch { /* 使用兜底列表 */ }
+  if (customEnabled) try { customModels = await custom.listModels(); } catch { /* 使用兜底列表 */ }
   const defaultProvider = officialEnabled ? 'gemini'
     : antigravityEnabled ? 'antigravity'
-      : chatgpt2apiEnabled ? 'chatgpt2api' : 'gemini';
+      : chatgpt2apiEnabled ? 'chatgpt2api'
+        : customEnabled ? 'custom' : 'gemini';
   const defaultModels = defaultProvider === 'gemini' ? officialModels
-    : defaultProvider === 'antigravity' ? antigravityModels : chatgpt2apiModels;
+    : defaultProvider === 'antigravity' ? antigravityModels
+      : defaultProvider === 'chatgpt2api' ? chatgpt2apiModels : customModels;
   const defaultTextModel = defaultProvider === 'gemini' ? getSetting('geminiTextModel')
     : defaultProvider === 'antigravity' ? getSetting('antigravityTextModel')
-      : getSetting('chatgpt2apiTextModel');
+      : defaultProvider === 'chatgpt2api' ? getSetting('chatgpt2apiTextModel')
+        : getSetting('customTextModel');
   const defaultImageModel = defaultProvider === 'gemini' ? getSetting('geminiImageModel')
     : defaultProvider === 'antigravity' ? getSetting('antigravityImageModel')
-      : getSetting('chatgpt2apiImageModel');
+      : defaultProvider === 'chatgpt2api' ? getSetting('chatgpt2apiImageModel')
+        : getSetting('customImageModel');
   res.json({
-    enabled: officialEnabled || antigravityEnabled || chatgpt2apiEnabled,
+    enabled: officialEnabled || antigravityEnabled || chatgpt2apiEnabled || customEnabled,
     realismEnabled: realismEnabled(),
     models: defaultModels,
     defaults: { text: defaultTextModel, image: defaultImageModel },
@@ -55,6 +63,11 @@ r.get('/gemini/meta', requireAuth, async (_req, res) => {
         id: 'chatgpt2api', name: 'ChatGPT2API', enabled: chatgpt2apiEnabled,
         models: chatgpt2apiModels,
         defaults: { text: getSetting('chatgpt2apiTextModel'), image: getSetting('chatgpt2apiImageModel') },
+      },
+      custom: {
+        id: 'custom', name: custom.displayName(), enabled: customEnabled,
+        models: customModels,
+        defaults: { text: getSetting('customTextModel'), image: getSetting('customImageModel') },
       },
     },
   });
@@ -85,6 +98,7 @@ r.post('/gemini/prompts', requireAuth, async (req, res) => {
       gemini: { target: gemini, defaultModel: getSetting('geminiTextModel') },
       antigravity: { target: antigravity, defaultModel: getSetting('antigravityTextModel') },
       chatgpt2api: { target: chatgpt2api, defaultModel: getSetting('chatgpt2apiTextModel') },
+      custom: { target: custom, defaultModel: getSetting('customTextModel') },
     };
     const selected = providers[provider] || providers.gemini;
     if (!selected.target.isEnabled()) throw Object.assign(new Error('当前 AI Provider 尚未启用'), { status: 503 });

@@ -320,7 +320,11 @@ function Inspector({
             </label>
           </div>
           <label className="block text-[11px] text-mist-300">文本模型
-            <select value={data.model || providerInfo?.defaults?.text || ''} onChange={(e) => patch({ model: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{(providerInfo?.models?.text || []).map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select>
+            {provider === 'custom' || !(providerInfo?.models?.text || []).length ? (
+              <input value={data.model || providerInfo?.defaults?.text || ''} onChange={(e) => patch({ model: e.target.value })} placeholder="手动填写模型 ID" className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]" />
+            ) : (
+              <select value={data.model || providerInfo?.defaults?.text || ''} onChange={(e) => patch({ model: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{(providerInfo?.models?.text || []).map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select>
+            )}
           </label>
           {data.content && <label className="block text-[11px] text-mist-300">生成结果<textarea value={data.content} onChange={(e) => patch({ content: e.target.value })} rows={10} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-brand-500" /></label>}
           <button onClick={() => onRunAi(node)} disabled={aiBusy || !geminiMeta?.enabled} className="flex w-full items-center justify-center gap-2 rounded-lg brand-gradient px-3 py-2 text-[12px] font-medium text-white disabled:opacity-50">{aiBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} 生成提示词</button>
@@ -338,7 +342,13 @@ function Inspector({
             <label className="text-[11px] text-mist-300">比例<select value={data.size || '9:16'} onChange={(e) => patch({ size: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{['9:16', '16:9', '1:1', '3:4', '4:3'].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="text-[11px] text-mist-300">清晰度<select value={data.resolution || '1K'} onChange={(e) => patch({ resolution: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{['1K', '2K', '4K'].map((s) => <option key={s}>{s}</option>)}</select></label>
           </div>
-          <label className="block text-[11px] text-mist-300">图片模型<select value={data.model || providerInfo?.defaults?.image || ''} onChange={(e) => patch({ model: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{(providerInfo?.models?.image || []).map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select></label>
+          <label className="block text-[11px] text-mist-300">图片模型
+            {provider === 'custom' || !(providerInfo?.models?.image || []).length ? (
+              <input value={data.model || providerInfo?.defaults?.image || ''} onChange={(e) => patch({ model: e.target.value })} placeholder="手动填写模型 ID" className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]" />
+            ) : (
+              <select value={data.model || providerInfo?.defaults?.image || ''} onChange={(e) => patch({ model: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{(providerInfo?.models?.image || []).map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}</select>
+            )}
+          </label>
           {data.url && <img src={data.url} alt="生成结果" className="max-h-52 w-full rounded-lg bg-black/30 object-contain" />}
           <button onClick={() => onRunAi(node)} disabled={aiBusy || !geminiMeta?.enabled} className="flex w-full items-center justify-center gap-2 rounded-lg brand-gradient px-3 py-2 text-[12px] font-medium text-white disabled:opacity-50">{aiBusy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} 生成人物图</button>
           <p className="text-[10px] leading-relaxed text-mist-400">将文本连到上方端口、参考图连到下方端口。生成结果可继续连接“人物身份锚点”或“视频生成”。</p>

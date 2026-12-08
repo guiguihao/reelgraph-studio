@@ -11,6 +11,7 @@ import * as muse from '../muse.js';
 import * as gemini from '../gemini.js';
 import * as antigravity from '../antigravity.js';
 import * as chatgpt2api from '../chatgpt2api.js';
+import * as custom from '../custom.js';
 import { applyRealism, realismEnabled } from '../realism.js';
 import { listVideoEngines, sanitizeVideoPrompt, submitVideoTask } from '../videoProvider.js';
 
@@ -200,7 +201,7 @@ r.post('/images', requireAuth, async (req, res) => {
   }
   const params = {
     size: CFG.sizes.includes(size) ? size : '1:1', images,
-    provider: ['gemini', 'antigravity', 'chatgpt2api'].includes(provider) ? provider : 'muse', model, resolution,
+    provider: ['gemini', 'antigravity', 'chatgpt2api', 'custom'].includes(provider) ? provider : 'muse', model, resolution,
     projectId: projectId || null,
     realism: realismEnabled(),
   };
@@ -216,8 +217,8 @@ r.post('/images', requireAuth, async (req, res) => {
 
   try {
     const refs = normalizeRefs(images);
-    if (['gemini', 'antigravity', 'chatgpt2api'].includes(params.provider)) {
-      const targets = { gemini, antigravity, chatgpt2api };
+    if (['gemini', 'antigravity', 'chatgpt2api', 'custom'].includes(params.provider)) {
+      const targets = { gemini, antigravity, chatgpt2api, custom };
       const target = targets[params.provider];
       const out = await target.generateImage({
         prompt: applyRealism(cleanPrompt, 'image'), model, size: params.size, resolution, images: refs, jobId: job.id,

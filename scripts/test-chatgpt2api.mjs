@@ -33,7 +33,8 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/v1/images/generations') {
     assert.equal(body.model, 'gpt-image-2');
     assert.equal(body.response_format, 'b64_json');
-    assert.equal(body.size, '1024x1536');
+    // 上游原生支持比例字符串，sizePixels 会原样透传 9:16
+    assert.equal(body.size, '9:16');
     return res.end(JSON.stringify({ model: body.model, data: [{ b64_json: PNG }] }));
   }
   if (req.url === '/v1/images/edits') {

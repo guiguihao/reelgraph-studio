@@ -152,6 +152,19 @@ Antigravity 文本生成使用 OpenAI 兼容的 `/v1/chat/completions`，图片�
 
 文生图调用 OpenAI 兼容的 `/v1/images/generations`；连接人物参考图时自动切换到 `/v1/images/edits`，参考图会以 Base64 在服务端之间传递，不要求图片公网可访问。生成结果统一保存到 ReelGraph 媒体目录，可继续连接视频节点。提示词扩写和站内对话使用 `/v1/chat/completions`。API Key 通过 AES-256-GCM 加密保存在服务端，不会返回给普通用户或浏览器。
 
+## 自定义端点 Provider
+
+管理员可以把任意 OpenAI 兼容服务（中转站、Ollama、LM Studio、vLLM 等）作为第 4 个 Provider 接入：
+
+1. 在 `/admin` 的「模型路由与设置」找到「自定义端点」卡片。
+2. 填写显示名（会出现在创作台、无限画布和自动导演的 Provider 下拉里）、服务地址（末尾有无 `/v1` 都可以）和 API Key；没有鉴权的本地服务可以留空。
+3. 点击「测试连接」验证连通性，然后手动填写默认提示词模型与默认图片模型（直接填模型 ID，不依赖模型列表），保存并启用。
+
+启用后，提示词扩写、图片生成、无限画布、站内聊天和自动导演都可以选择它；视频生成与对外 `/v1` 代理仍不经过该端点。协议为 `/v1/models`、`/v1/chat/completions`、`/v1/images/generations`，带参考图时使用 `/v1/images/edits`。
+
+图片生成同时兼容**异步任务型端点**（如魔搭 ModelScope）：自动携带 `X-ModelScope-Async-Mode: true` 提交任务，再以 5 秒间隔轮询 `/v1/tasks/{task_id}`（带 `X-ModelScope-Task-Type: image_generation`），直到 `task_status=SUCCEED` 后下载 `output_images`，最长等待 10 分钟。若上游不接受 `n`/`size`/`quality`/`response_format` 等字段，会自动降级为最小 payload 重试。
+
+
 ## 全局“真实拍摄 / 去 AI 感”模式
 
 管理员进入“管理员 → 设置 → 全局生成风格”即可开启或关闭。新部署默认开启，配置写入 SQLite，重启和重建容器后仍然有效。

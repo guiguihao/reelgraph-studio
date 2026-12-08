@@ -2,6 +2,7 @@ import { getSetting } from './db.js';
 import * as gemini from './gemini.js';
 import * as antigravity from './antigravity.js';
 import * as chatgpt2api from './chatgpt2api.js';
+import * as custom from './custom.js';
 import { realismEnabled, REALISM_GENERATOR_RULES } from './realism.js';
 
 const PROMPT_SYSTEM = `你是 ReelGraph Studio 的专业 AI 视频提示词导演。用户会提供关键词、可选模板和规格。
@@ -24,6 +25,11 @@ const PROVIDERS = {
     target: chatgpt2api,
     textSetting: 'chatgpt2apiTextModel',
     imageSetting: 'chatgpt2apiImageModel',
+  },
+  custom: {
+    target: custom,
+    textSetting: 'customTextModel',
+    imageSetting: 'customImageModel',
   },
 };
 
@@ -88,7 +94,7 @@ function parseJsonObject(value) {
 
 export async function analyzeCanvasIdentity({ references = [], frames = [], provider = 'gemini', model = '' }) {
   if (!references.length || !frames.length) return null;
-  const preferred = [provider, 'gemini', 'antigravity', 'chatgpt2api'];
+  const preferred = [provider, 'gemini', 'antigravity', 'chatgpt2api', 'custom'];
   const prompt = `你是视频人物身份一致性质检器。前 ${references.length} 张图片是同一目标人物的身份参考，后 ${frames.length} 张图片是同一生成视频按时间顺序抽取的帧。
 只比较可见人物的人脸身份，不因光线、妆容、角度、表情和轻微运动模糊误判。检查每一帧是否仍是参考人物，并判断视频内部是否发生换脸或身份漂移。
 只输出 JSON，结构严格为：
@@ -142,8 +148,8 @@ const PROMPT_REPAIR_SYSTEM = `你是视频提示词修复器。用户会给你�
 /** 挑选第一个可用 Provider（按优先级） */
 export function pickCanvasProvider(preferred) {
   const order = preferred
-    ? [preferred, 'antigravity', 'chatgpt2api', 'gemini']
-    : ['antigravity', 'chatgpt2api', 'gemini'];
+    ? [preferred, 'antigravity', 'chatgpt2api', 'gemini', 'custom']
+    : ['antigravity', 'chatgpt2api', 'gemini', 'custom'];
   for (const id of order) {
     try {
       return canvasProvider(id);
@@ -155,8 +161,8 @@ export function pickCanvasProvider(preferred) {
 /** 根据质检反馈重写提示词；失败时由调用方回退原文 */
 export async function repairVideoPrompt({ prompt, feedback, duration = 10, size = '9:16', provider, model }) {
   const order = provider
-    ? [provider, 'antigravity', 'chatgpt2api', 'gemini']
-    : ['antigravity', 'chatgpt2api', 'gemini'];
+    ? [provider, 'antigravity', 'chatgpt2api', 'gemini', 'custom']
+    : ['antigravity', 'chatgpt2api', 'gemini', 'custom'];
   const errors = [];
   for (const id of order) {
     let selected;

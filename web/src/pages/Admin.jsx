@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Users, Film, CheckCircle2, XCircle, Loader2, Cpu, Wallet, Settings2,
   RefreshCw, Search, Plus, Minus, ShieldOff, ShieldCheck, Save, Zap, MessageSquare, Trash2, TrendingUp,
-  KeyRound, Sparkles,
+  KeyRound, Sparkles, Plug,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, fmtAgo, fmtTime } from '../lib/api.js';
@@ -518,6 +518,7 @@ function SettingsPanel() {
   const [antigravityModels, setAntigravityModels] = useState(null);
   const [testingChatgpt2api, setTestingChatgpt2api] = useState(false);
   const [chatgpt2apiModels, setChatgpt2apiModels] = useState(null);
+  const [testingCustom, setTestingCustom] = useState(false);
 
   useEffect(() => {
     api.adminSettings().then((r) => setSettings(r.settings)).catch((e) => toast(e.message, 'error'));
@@ -580,6 +581,20 @@ function SettingsPanel() {
       toast(e.message, 'error');
     } finally {
       setTestingChatgpt2api(false);
+    }
+  };
+
+  const testCustom = async () => {
+    setTestingCustom(true);
+    try {
+      const saved = await api.adminSaveSettings(settings);
+      setSettings(saved.settings);
+      const out = await api.adminTestCustom();
+      toast(out.note || '自定义端点连接成功', 'ok');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setTestingCustom(false);
     }
   };
 
@@ -766,7 +781,7 @@ function SettingsPanel() {
             {(settings.realismEnabled ?? '1') === '1' ? '已开启' : '已关闭'}
           </Badge>
         </div>
-        <Field label="真实拍摄 / 去 AI 感" hint="作用于 Gemini、Antigravity、ChatGPT2API 的提示词和图片，以及 Muse 图片与视频、无限画布和自动队列。">
+        <Field label="真实拍摄 / 去 AI 感" hint="作用于 Gemini、Antigravity、ChatGPT2API、自定义端点的提示词和图片，以及 Muse 图片与视频、无限画布和自动队列。">
           <Select value={settings.realismEnabled ?? '1'} onChange={set('realismEnabled')}>
             <option value="1">开启：自动附加真实拍摄约束</option>
             <option value="0">关闭：完全使用用户原始提示词</option>
@@ -826,6 +841,87 @@ function SettingsPanel() {
               <Button
                 variant="danger"
                 onClick={() => setSettings((s) => ({ ...s, clearGeminiApiKey: true, geminiApiKey: '', geminiApiKeyConfigured: false }))}
+              >
+                清除 Key
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="card p-5">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="flex items-center gap-2 text-[13.5px] font-semibold text-mist-200">
+              <Plug size={14} className="text-amber-400" /> 自定义端点
+            </h3>
+            <p className="mt-1 text-[11.5px] leading-5 text-ink-500">
+              接入任意 OpenAI 兼容服务（中转、Ollama、LM Studio、vLLM 等）。启用后会出现在模型路由和全部创作入口中。
+            </p>
+          </div>
+          <Badge tone={settings.customApiKeyConfigured ? 'ok' : 'neutral'}>
+            {settings.customApiKeyConfigured ? 'Key 已配置' : '未配置 Key（可选）'}
+          </Badge>
+        </div>
+        <div className="space-y-3.5">
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field label="显示名" hint="会显示在创作台、画布和自动导演的 Provider 下拉里。">
+              <Input
+                value={settings.customName || ''}
+                onChange={set('customName')}
+                placeholder="例如：我的中转"
+              />
+            </Field>
+            <Field label="启用">
+              <Select value={settings.customEnabled || '0'} onChange={set('customEnabled')}>
+                <option value="1">启用</option>
+                <option value="0">停用</option>
+              </Select>
+            </Field>
+          </div>
+          <Field label="服务地址" hint="OpenAI 兼容端点，末尾有无 /v1 都可以；必须是 ReelGraph 服务端能访问到的地址。">
+            <Input
+              value={settings.customBaseUrl || ''}
+              onChange={set('customBaseUrl')}
+              placeholder="例如：https://api.example.com/v1 或 http://127.0.0.1:11434"
+            />
+          </Field>
+          <Field
+            label="API Key"
+            hint={settings.customApiKeyConfigured ? '留空表示保留当前 Key；输入新 Key 会覆盖。' : '没有鉴权的本地端点可以留空。'}
+          >
+            <Input
+              type="password"
+              autoComplete="new-password"
+              value={settings.customApiKey || ''}
+              onChange={(e) => setSettings((s) => ({ ...s, customApiKey: e.target.value, clearCustomApiKey: false }))}
+              placeholder={settings.customApiKeyConfigured ? '••••••••••••（已保存）' : 'sk-...（可留空）'}
+            />
+          </Field>
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <Field label="默认提示词模型" hint="直接填写模型 ID，例如 gpt-4o-mini；不依赖模型列表。">
+              <Input
+                value={settings.customTextModel || ''}
+                onChange={set('customTextModel')}
+                placeholder="手动填写模型 ID"
+              />
+            </Field>
+            <Field label="默认图片模型" hint="直接填写模型 ID，例如 Qwen/Qwen-Image；不依赖模型列表。">
+              <Input
+                value={settings.customImageModel || ''}
+                onChange={set('customImageModel')}
+                placeholder="手动填写模型 ID"
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" loading={testingCustom} onClick={testCustom}>
+              <RefreshCw size={13} /> 测试连接
+            </Button>
+            {settings.customApiKeyConfigured && (
+              <Button
+                variant="danger"
+                onClick={() => setSettings((s) => ({ ...s, clearCustomApiKey: true, customApiKey: '', customApiKeyConfigured: false }))}
               >
                 清除 Key
               </Button>

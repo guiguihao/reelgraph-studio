@@ -109,6 +109,7 @@ export const api = {
   adminTestGemini: () => request('/api/admin/gemini/test', { method: 'POST' }),
   adminTestAntigravity: () => request('/api/admin/antigravity/test', { method: 'POST' }),
   adminTestChatgpt2api: () => request('/api/admin/chatgpt2api/test', { method: 'POST' }),
+  adminTestCustom: () => request('/api/admin/custom/test', { method: 'POST' }),
   adminSystem: () => request('/api/admin/system'),
   adminKeepalive: () => request('/api/admin/keepalive', { method: 'POST' }),
   adminOrders: (kind) => request(`/api/admin/orders${kind ? `?kind=${kind}` : ''}`),

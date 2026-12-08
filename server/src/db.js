@@ -290,6 +290,12 @@ const DEFAULT_SETTINGS = {
   chatgpt2apiBaseUrl: '',
   chatgpt2apiTextModel: 'gpt-5-6-mini',
   chatgpt2apiImageModel: 'gpt-image-2',
+
+  customEnabled: '0',
+  customName: '自定义端点',
+  customBaseUrl: '',
+  customTextModel: '',
+  customImageModel: '',
 };
 
 export function getSettings() {

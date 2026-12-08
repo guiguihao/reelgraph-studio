@@ -7,6 +7,7 @@ import * as muse from '../muse.js';
 import * as gemini from '../gemini.js';
 import * as antigravity from '../antigravity.js';
 import * as chatgpt2api from '../chatgpt2api.js';
+import * as custom from '../custom.js';
 
 const r = Router();
 r.use(requireAuth, requireAdmin);
@@ -101,12 +102,13 @@ r.get('/trend', (_req, res) => {
 
 function safeSettings() {
   const settings = { ...getSettings() };
-  delete settings.geminiApiKey;
-  delete settings.antigravityApiKey;
-  delete settings.chatgpt2apiApiKey;
-  settings.geminiApiKeyConfigured = !!getSecretSetting('geminiApiKey');
-  settings.antigravityApiKeyConfigured = !!getSecretSetting('antigravityApiKey');
-  settings.chatgpt2apiApiKeyConfigured = !!getSecretSetting('chatgpt2apiApiKey');
+  // 任何以 ApiKey 结尾的设置都可能是密文，统一脱敏；新增 Provider 时不会漏删。
+  for (const key of Object.keys(settings)) {
+    if (/ApiKey$/.test(key)) delete settings[key];
+  }
+  for (const key of ['geminiApiKey', 'antigravityApiKey', 'chatgpt2apiApiKey', 'customApiKey']) {
+    settings[`${key}Configured`] = !!getSecretSetting(key);
+  }
   return settings;
 }
 
@@ -117,6 +119,7 @@ r.patch('/settings', (req, res) => {
     'allowRegister', 'notice', 'realismEnabled', 'geminiEnabled', 'geminiTextModel', 'geminiImageModel',
     'antigravityEnabled', 'antigravityBaseUrl', 'antigravityTextModel', 'antigravityImageModel',
     'chatgpt2apiEnabled', 'chatgpt2apiBaseUrl', 'chatgpt2apiTextModel', 'chatgpt2apiImageModel',
+    'customEnabled', 'customName', 'customBaseUrl', 'customTextModel', 'customImageModel',
   ];
   for (const [k, v] of Object.entries(req.body || {})) {
     if (allow.includes(k)) setSetting(k, v);
@@ -132,6 +135,9 @@ r.patch('/settings', (req, res) => {
     ? req.body.chatgpt2apiApiKey.trim() : '';
   if (newChatgpt2apiKey) setSecretSetting('chatgpt2apiApiKey', newChatgpt2apiKey);
   else if (req.body?.clearChatgpt2apiApiKey === true) setSecretSetting('chatgpt2apiApiKey', '');
+  const newCustomKey = typeof req.body?.customApiKey === 'string' ? req.body.customApiKey.trim() : '';
+  if (newCustomKey) setSecretSetting('customApiKey', newCustomKey);
+  else if (req.body?.clearCustomApiKey === true) setSecretSetting('customApiKey', '');
   res.json({ settings: safeSettings() });
 });
 
@@ -159,6 +165,24 @@ r.post('/chatgpt2api/test', async (_req, res) => {
     res.json({ ok: true, models, counts: { text: models.text.length, image: models.image.length } });
   } catch (error) {
     res.status(error.status || 502).json({ error: `ChatGPT2API 连接失败：${error.message}` });
+  }
+});
+
+r.post('/custom/test', async (_req, res) => {
+  try {
+    const models = await custom.listModels({ force: true });
+    res.json({ ok: true, models, counts: { text: models.text.length, image: models.image.length } });
+  } catch (error) {
+    // 部分 OpenAI 兼容端点没有 /v1/models，但生成接口可用；模型允许手动填写
+    if (error.status === 404 || error.status === 405) {
+      return res.json({
+        ok: true,
+        models: { text: [], image: [] },
+        counts: { text: 0, image: 0 },
+        note: `${custom.displayName()} 没有 /models 列表接口，请确认服务地址后手动填写模型 ID`,
+      });
+    }
+    res.status(error.status || 502).json({ error: `${custom.displayName()} 连接失败：${error.message}` });
   }
 });
 

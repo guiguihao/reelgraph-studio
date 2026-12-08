@@ -10,6 +10,7 @@ import path from 'node:path';
 import { CFG } from './config.js';
 import { db, uid, now, getSetting } from './db.js';
 import { canvasProvider } from './canvasAI.js';
+import { displayName as customDisplayName } from './custom.js';
 import { getStylePreset, styleBaseline, composeStylePrompt } from './styles.js';
 import {
   getStoryStructure, getShotRecipe, getCharacterCard,
@@ -28,7 +29,7 @@ const ACTIVE = new Set(['planning', 'running', 'assembling']);
 const MAX_SHOTS = 8;
 const MAX_CHAIN = 3;
 const STALE_MS = 90 * 60 * 1000;
-const PROVIDER_ORDER = ['antigravity', 'chatgpt2api', 'gemini'];
+const PROVIDER_ORDER = ['antigravity', 'chatgpt2api', 'gemini', 'custom'];
 
 const running = new Set();
 
@@ -283,7 +284,7 @@ export function validatePlan(plan, brief = {}) {
 }
 
 function resolveImageProviderForKeyframes(preferredProvider) {
-  const order = [preferredProvider, 'chatgpt2api', 'antigravity', 'gemini'].filter(Boolean);
+  const order = [preferredProvider, 'chatgpt2api', 'antigravity', 'gemini', 'custom'].filter(Boolean);
   for (const id of [...new Set(order)]) {
     try {
       canvasProvider(id);
@@ -912,9 +913,9 @@ export function listVoices() {
 }
 
 export function listProviders() {
-  const labels = { chatgpt2api: 'ChatGPT2API', antigravity: 'Antigravity', gemini: 'Gemini 官方' };
+  const labels = { chatgpt2api: 'ChatGPT2API', antigravity: 'Antigravity', gemini: 'Gemini 官方', custom: customDisplayName() };
   const out = [];
-  for (const id of ['chatgpt2api', 'antigravity', 'gemini']) {
+  for (const id of ['chatgpt2api', 'antigravity', 'gemini', 'custom']) {
     try {
       const selected = canvasProvider(id);
       out.push({
