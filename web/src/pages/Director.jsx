@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Clapperboard, ImagePlus, Layers, Loader2, Play, RefreshCw, RotateCcw, Sparkles, Workflow, X,
-  Volume2, Subtitles, Music, Plus, Trash2, ChevronUp, ChevronDown, CheckCircle2, Square, Zap, Link2, Film, Download,
+  Volume2, Subtitles, Music, Plus, Trash2, ChevronUp, ChevronDown, CheckCircle2, Square, Zap, Link2, Film, Download, Wand2,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, fmtAgo } from '../lib/api.js';
@@ -71,6 +71,35 @@ function Section({ step, title, desc, first = false, extra, children }) {
   );
 }
 
+const IDEA_LABEL = {
+  theme: '创作方向',
+  keywords: '意象关键词',
+  character: '人物外观',
+  style: '摄影风格',
+};
+
+function IdeaButton({ kind, busy, label = 'AI 生成', onRun }) {
+  const loading = busy === kind;
+  return (
+    <button
+      type="button"
+      onClick={() => onRun(kind)}
+      disabled={!!busy}
+      title={`让 AI 写出${IDEA_LABEL[kind] || '内容'}`}
+      className={clsx(
+        'inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition',
+        loading
+          ? 'border-brand-400/60 bg-brand-500/15 text-brand-300'
+          : 'border-ink-600/80 bg-ink-900/50 text-mist-300 hover:border-brand-500/50 hover:text-brand-300',
+        busy && !loading && 'cursor-not-allowed opacity-45',
+      )}
+    >
+      {loading ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
+      {loading ? '生成中' : label}
+    </button>
+  );
+}
+
 export default function Director() {
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -104,6 +133,7 @@ export default function Director() {
   const [bgmUploading, setBgmUploading] = useState(false);
   const [refPrompt, setRefPrompt] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [ideaBusy, setIdeaBusy] = useState('');
   const [providers, setProviders] = useState([]);
   const [styles, setStyles] = useState([]);
   const [presets, setPresets] = useState({ stories: [], shots: [], characters: [], voices: [] });
@@ -122,6 +152,33 @@ export default function Director() {
     const value = event?.target?.type === 'checkbox' ? event.target.checked : event.target.value;
     setForm((prev) => ({ ...prev, [key]: value }));
   };
+
+  // 让 AI 就地写出创意字段
+  const genIdea = useCallback(
+    async (kind, apply, source = form.direction) => {
+      if (ideaBusy) return;
+      const direction = source.trim();
+      setIdeaBusy(kind);
+      try {
+        const payload = { kind, provider: form.provider || undefined };
+        if (kind === 'theme') {
+          payload.existing = direction;
+        } else {
+          payload.hint = [direction, form.keywords.trim()].filter(Boolean).join('，') || '真实生活流短片';
+        }
+        const out = await api.generateIdea(payload);
+        const text = String(out?.text || '').trim();
+        if (!text) throw new Error('AI 没有返回内容');
+        apply(text);
+        toast(`AI 已写出${IDEA_LABEL[kind] || '内容'}`, 'ok');
+      } catch (error) {
+        toast(error.message || 'AI 生成失败', 'error');
+      } finally {
+        setIdeaBusy('');
+      }
+    },
+    [ideaBusy, form.direction, form.keywords, form.provider, toast],
+  );
 
   // 接收来自其他工作台的草稿流转
   useEffect(() => {
@@ -474,7 +531,16 @@ export default function Director() {
           <Section step="01" title="创意方向与成片规格" desc="决定拍什么主题、多长篇幅" first>
             {mode === 'single' ? (
               <div className="space-y-3">
-                <Field label="故事主题 / 创作方向">
+                <Field
+                  label="故事主题 / 创作方向"
+                  extra={(
+                    <IdeaButton
+                      kind="theme"
+                      busy={ideaBusy}
+                      onRun={() => genIdea('theme', (text) => setForm((prev) => ({ ...prev, direction: text })))}
+                    />
+                  )}
+                >
                   <Textarea
                     rows={2}
                     value={form.direction}
@@ -483,7 +549,17 @@ export default function Director() {
                   />
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="核心意象关键词" hint="用逗号分隔，会融入镜头细节">
+                  <Field
+                    label="核心意象关键词"
+                    hint="用逗号分隔，会融入镜头细节"
+                    extra={(
+                      <IdeaButton
+                        kind="keywords"
+                        busy={ideaBusy}
+                        onRun={() => genIdea('keywords', (text) => setForm((prev) => ({ ...prev, keywords: text })))}
+                      />
+                    )}
+                  >
                     <Input value={form.keywords} onChange={set('keywords')} placeholder="清晨薄雾, 手冲咖啡, 木窗雨滴, 暖黄台灯" />
                   </Field>
                   <div className="grid grid-cols-3 gap-2">
@@ -510,6 +586,16 @@ export default function Director() {
                 <Field
                   label="批量创作方向清单"
                   hint="每行代表一支独立短片，格式支持「创作方向|关键词1,关键词2」；共享下方所有风格、角色与配音配置"
+                  extra={(
+                    <IdeaButton
+                      kind="theme"
+                      label="AI 加一条"
+                      busy={ideaBusy}
+                      onRun={() => genIdea('theme', (text) => {
+                        setBatchText((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n${text}` : text));
+                      }, batchText)}
+                    />
+                  )}
                 >
                   <Textarea
                     rows={6}
@@ -607,7 +693,16 @@ export default function Director() {
               </div>
 
               {form.styleId === '' ? (
-                <Field label="自定义摄影风格描述">
+                <Field
+                  label="自定义摄影风格描述"
+                  extra={(
+                    <IdeaButton
+                      kind="style"
+                      busy={ideaBusy}
+                      onRun={() => genIdea('style', (text) => setForm((prev) => ({ ...prev, style: text })))}
+                    />
+                  )}
+                >
                   <Input
                     value={form.style}
                     onChange={set('style')}
@@ -701,7 +796,17 @@ export default function Director() {
                   ))}
                 </Select>
               </Field>
-              <Field label="人物外观描述" hint={refs.length ? '已挂载参考图，系统会自动以参考图造型为准避免冲突' : '会逐镜复述以稳定特征'}>
+              <Field
+                label="人物外观描述"
+                hint={refs.length ? '已挂载参考图，系统会自动以参考图造型为准避免冲突' : '会逐镜复述以稳定特征'}
+                extra={(
+                  <IdeaButton
+                    kind="character"
+                    busy={ideaBusy}
+                    onRun={() => genIdea('character', (text) => setForm((prev) => ({ ...prev, characterDescription: text })))}
+                  />
+                )}
+              >
                 <Input
                   value={form.characterDescription}
                   onChange={set('characterDescription')}

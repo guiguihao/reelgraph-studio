@@ -71,6 +71,7 @@ export const api = {
   createImage: (b) => request('/api/images', { method: 'POST', body: b }),
   geminiMeta: () => request('/api/gemini/meta'),
   generatePrompt: (b) => request('/api/gemini/prompts', { method: 'POST', body: b }),
+  generateIdea: (b) => request('/api/ideas', { method: 'POST', body: b }),
   canvases: () => request('/api/canvases'),
   createCanvas: (b) => request('/api/canvases', { method: 'POST', body: b }),
   canvas: (id) => request(`/api/canvases/${encodeURIComponent(id)}`),

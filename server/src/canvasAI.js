@@ -155,7 +155,7 @@ export function pickCanvasProvider(preferred) {
       return canvasProvider(id);
     } catch { /* 未启用，试下一个 */ }
   }
-  throw Object.assign(new Error('没有可用的 AI Provider，无法修复提示词'), { status: 503 });
+  throw Object.assign(new Error('没有可用的 AI Provider，请先在管理后台启用并配置一个模型端点'), { status: 503 });
 }
 
 /** 根据质检反馈重写提示词；失败时由调用方回退原文 */
