@@ -51,7 +51,7 @@ export default function App() {
         >
           <Route path="/create" element={<Create />} />
           <Route path="/canvas" element={<Canvas />} />
-          <Route path="/accounts" element={<Accounts />} />
+          <Route path="/accounts" element={user?.role === 'admin' ? <Accounts /> : <Navigate to="/create" replace />} />
           <Route path="/gemini" element={<GeminiStudio />} />
           <Route path="/director" element={<Director />} />
           {user?.role === 'admin' && <Route path="/admin" element={<Admin />} />}

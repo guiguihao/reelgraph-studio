@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Sparkles, CheckCircle2, AlertTriangle, Loader2, Copy, ArrowRight, Puzzle } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { useAuth } from '../store/auth.jsx';
 import { Button, useToast, Spinner } from '../components/ui.jsx';
 
 /**
@@ -15,6 +16,9 @@ export default function Bind() {
   const { code } = useParams();
   const nav = useNavigate();
   const toast = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const homePath = isAdmin ? '/accounts' : '/create';
   const [status, setStatus] = useState('waiting'); // waiting | done | error | expired | missing
   const [message, setMessage] = useState('');
   const [extDetected, setExtDetected] = useState(false);
@@ -146,8 +150,8 @@ export default function Bind() {
                     <p className="mt-1 text-[11.5px] text-mist-400">账号：{account.label}</p>
                   )}
                   {message && <p className="mt-1 text-[11.5px] text-mist-400">{message}</p>}
-                  <Button size="sm" className="mt-3" onClick={() => nav('/accounts')}>
-                    去账号管理 <ArrowRight size={13} />
+                  <Button size="sm" className="mt-3" onClick={() => nav(homePath)}>
+                    {isAdmin ? '去账号管理' : '进入工作台'} <ArrowRight size={13} />
                   </Button>
                 </div>
               </div>
@@ -161,8 +165,8 @@ export default function Bind() {
                     {status === 'expired' ? '绑定码已过期' : status === 'missing' ? '绑定码无效' : '绑定失败'}
                   </p>
                   <p className="mt-1 text-[11.5px] leading-relaxed text-mist-400">{message}</p>
-                  <Button size="sm" variant="outline" className="mt-3" onClick={() => nav('/accounts')}>
-                    回账号管理重试
+                  <Button size="sm" variant="outline" className="mt-3" onClick={() => nav(homePath)}>
+                    {isAdmin ? '回账号管理重试' : '返回工作台'}
                   </Button>
                 </div>
               </div>

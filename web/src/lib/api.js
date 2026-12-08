@@ -104,6 +104,7 @@ export const api = {
 
   adminOverview: () => request('/api/admin/overview'),
   adminUsers: (q) => request(`/api/admin/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  adminCreateUser: (b) => request('/api/admin/users', { method: 'POST', body: b }),
   adminPatchUser: (id, b) => request(`/api/admin/users/${id}`, { method: 'PATCH', body: b }),
   adminSettings: () => request('/api/admin/settings'),
   adminSaveSettings: (b) => request('/api/admin/settings', { method: 'PATCH', body: b }),

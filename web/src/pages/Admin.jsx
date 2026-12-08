@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Users, Film, CheckCircle2, XCircle, Loader2, Cpu, Wallet, Settings2,
   RefreshCw, Search, Plus, Minus, ShieldOff, ShieldCheck, Save, Zap, MessageSquare, Trash2, TrendingUp,
-  KeyRound, Sparkles, Plug,
+  KeyRound, Sparkles, Plug, X, UserPlus,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, fmtAgo, fmtTime } from '../lib/api.js';
@@ -248,6 +248,9 @@ function UsersPanel() {
   const [users, setUsers] = useState([]);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ email: '', password: '', name: '', role: 'user', credits: '' });
 
   const load = useCallback(async (query) => {
     setLoading(true);
@@ -281,9 +284,34 @@ function UsersPanel() {
     patch(u.id, { credits: n }, n > 0 ? `已充值 ${n}` : `已扣减 ${-n}`);
   };
 
+  const setField = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const createUser = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    try {
+      const out = await api.adminCreateUser({
+        email: form.email.trim(),
+        password: form.password,
+        name: form.name.trim() || undefined,
+        role: form.role,
+        credits: form.credits === '' ? undefined : Number(form.credits),
+      });
+      setUsers((l) => [out.user, ...l]);
+      setForm({ email: '', password: '', name: '', role: 'user', credits: '' });
+      setAdding(false);
+      toast(`账号 ${out.user.email} 已创建`, 'ok');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 max-w-sm">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
           <Input
@@ -295,7 +323,50 @@ function UsersPanel() {
           />
         </div>
         <Button variant="outline" size="md" onClick={() => load(q)} loading={loading}>搜索</Button>
+        <Button size="md" className="ml-auto" onClick={() => setAdding((v) => !v)}>
+          <UserPlus size={14} /> 新建用户
+        </Button>
       </div>
+
+      {adding && (
+        <form onSubmit={createUser} className="card space-y-3 p-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13px] font-semibold text-mist-100">新建用户</h3>
+            <button type="button" onClick={() => setAdding(false)} className="text-mist-400 hover:text-mist-100">
+              <X size={14} />
+            </button>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="邮箱">
+              <Input type="email" required value={form.email} onChange={setField('email')} placeholder="user@example.com" />
+            </Field>
+            <Field label="初始密码" hint="至少 6 位，建议提醒对方首次登录后修改">
+              <Input type="text" required minLength={6} value={form.password} onChange={setField('password')} placeholder="至少 6 位" />
+            </Field>
+            <Field label="昵称（可选）">
+              <Input value={form.name} onChange={setField('name')} placeholder="留空则取邮箱前缀风格" />
+            </Field>
+            <Field label="角色">
+              <Select value={form.role} onChange={setField('role')}>
+                <option value="user">普通用户</option>
+                <option value="admin">管理员</option>
+              </Select>
+            </Field>
+            <Field label="初始积分" hint="留空按站点「注册赠送」发放；填 0 则不给">
+              <Input type="number" min="0" value={form.credits} onChange={setField('credits')} placeholder="留空" />
+            </Field>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-700/70 pt-3">
+            <p className="text-[11px] text-mist-400">关闭开放注册后，这里是唯一的开号入口。</p>
+            <div className="flex gap-2">
+              <Button type="button" variant="ghost" onClick={() => setAdding(false)}>取消</Button>
+              <Button type="submit" loading={saving}>创建账号</Button>
+            </div>
+          </div>
+        </form>
+      )}
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">

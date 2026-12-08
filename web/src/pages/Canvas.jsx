@@ -14,6 +14,7 @@ import { clsx } from 'clsx';
 import { api } from '../lib/api.js';
 import { useAuth } from '../store/auth.jsx';
 import { useToast } from '../components/ui.jsx';
+import { IdeaButton, useIdeaWriter } from '../components/IdeaButton.jsx';
 
 const LEGACY_KEY = 'xm_canvas_v1';
 const IMPORT_KEY = 'reelgraph_canvas_import';
@@ -258,8 +259,9 @@ function StoryboardPreview({ clips }) {
 
 function Inspector({
   node, updateNode, removeNode, uploadBusy, onUpload, onUploadAudio, onRun, runBusy,
-  onRunAi, aiBusy, geminiMeta, onExportStoryboard, exportBusy, onUpdateClip, onMoveClip,
+  onRunAi, aiBusy, geminiMeta, onExportStoryboard, exportBusy, onUpdateClip, onMoveClip, upstreamText,
 }) {
+  const { busy: ideaBusy, write: writeIdea } = useIdeaWriter();
   if (!node) {
     return (
       <div className="px-4 py-6 text-[12px] leading-relaxed text-mist-400">
@@ -272,6 +274,12 @@ function Inspector({
   const provider = data.provider || geminiMeta?.defaultProvider || 'gemini';
   const providerInfo = geminiMeta?.providers?.[provider] || geminiMeta;
   const providers = Object.values(geminiMeta?.providers || {}).filter((item) => item.enabled);
+  // 上游节点文本 + 节点自身内容都是有效上下文；默认占位文案不算用户输入
+  const upstream = typeof upstreamText === 'function' ? upstreamText(node.id) : '';
+  const textOf = (value) => {
+    const text = String(value || '').trim();
+    return text === '在这里输入画面描述' ? '' : text;
+  };
   const switchProvider = (next) => {
     const info = geminiMeta?.providers?.[next];
     const kind = node.type === 'geminiImage' ? 'image' : 'text';
@@ -284,10 +292,23 @@ function Inspector({
         <input value={data.label || ''} onChange={(e) => patch({ label: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] outline-none focus:border-brand-500" />
       </label>
       {node.type === 'text' && (
-        <label className="block text-[11px] text-mist-300">
-          提示词
+        <div className="block text-[11px] text-mist-300">
+          <div className="flex items-center justify-between gap-2">
+            <span>提示词</span>
+            <IdeaButton
+              kind="videoPrompt"
+              busy={ideaBusy}
+              onRun={() => writeIdea('videoPrompt', {
+                existing: textOf(data.content),
+                hint: upstream,
+                aspect: data.size,
+                duration: data.duration,
+                apply: (text) => patch({ content: text }),
+              })}
+            />
+          </div>
           <textarea value={data.content || ''} onChange={(e) => patch({ content: e.target.value })} rows={12} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-brand-500" />
-        </label>
+        </div>
       )}
       {node.type === 'image' && (
         <div>
@@ -305,9 +326,24 @@ function Inspector({
           <label className="block text-[11px] text-mist-300">生成服务
             <select value={provider} onChange={(e) => switchProvider(e.target.value)} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{providers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
           </label>
-          <label className="block text-[11px] text-mist-300">关键词 / 需求
+          <div className="block text-[11px] text-mist-300">
+            <div className="flex items-center justify-between gap-2">
+              <span>关键词 / 需求</span>
+              <IdeaButton
+                kind="theme"
+                busy={ideaBusy}
+                onRun={() => writeIdea('theme', {
+                  existing: textOf(data.keywords),
+                  hint: upstream,
+                  provider,
+                  aspect: data.size,
+                  duration: data.duration,
+                  apply: (text) => patch({ keywords: text }),
+                })}
+              />
+            </div>
             <textarea value={data.keywords || ''} onChange={(e) => patch({ keywords: e.target.value })} rows={6} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-brand-500" placeholder="人物、场景、动作、风格…" />
-          </label>
+          </div>
           <label className="block text-[11px] text-mist-300">参考模板（可选）
             <textarea value={data.template || ''} onChange={(e) => patch({ template: e.target.value })} rows={5} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-brand-500" />
           </label>
@@ -335,9 +371,23 @@ function Inspector({
           <label className="block text-[11px] text-mist-300">生成服务
             <select value={provider} onChange={(e) => switchProvider(e.target.value)} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{providers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
           </label>
-          <label className="block text-[11px] text-mist-300">节点内补充描述（可选）
+          <div className="block text-[11px] text-mist-300">
+            <div className="flex items-center justify-between gap-2">
+              <span>节点内补充描述（可选）</span>
+              <IdeaButton
+                kind="imagePrompt"
+                busy={ideaBusy}
+                onRun={() => writeIdea('imagePrompt', {
+                  existing: textOf(data.prompt),
+                  hint: upstream,
+                  provider,
+                  aspect: data.size,
+                  apply: (text) => patch({ prompt: text }),
+                })}
+              />
+            </div>
             <textarea value={data.prompt || ''} onChange={(e) => patch({ prompt: e.target.value })} rows={5} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-brand-500" placeholder="可连接文本节点，也可以在这里补充" />
-          </label>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[11px] text-mist-300">比例<select value={data.size || '9:16'} onChange={(e) => patch({ size: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{['9:16', '16:9', '1:1', '3:4', '4:3'].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="text-[11px] text-mist-300">清晰度<select value={data.resolution || '1K'} onChange={(e) => patch({ resolution: e.target.value })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">{['1K', '2K', '4K'].map((s) => <option key={s}>{s}</option>)}</select></label>
@@ -360,18 +410,42 @@ function Inspector({
             <p>接入 1–4 张同一人物的正脸、半身或不同角度图片，再把右侧输出连接到续集链中的任意一个视频节点。</p>
             <p className="mt-2 text-violet-300">当前 {data.__identityRefCount || 0}/4 张。身份会自动传播到整条连续视频链；同一条链只能使用一个身份锚点。</p>
           </div>
-          <label className="block text-[11px] text-mist-300">
-            身份与造型补充（可选）
+          <div className="block text-[11px] text-mist-300">
+            <div className="flex items-center justify-between gap-2">
+              <span>身份与造型补充（可选）</span>
+              <IdeaButton
+                kind="identity"
+                busy={ideaBusy}
+                onRun={() => writeIdea('identity', {
+                  existing: textOf(data.description),
+                  hint: upstream,
+                  apply: (text) => patch({ description: text }),
+                })}
+              />
+            </div>
             <textarea value={data.description || ''} maxLength={300} onChange={(e) => patch({ description: e.target.value })} rows={5} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-violet-500" placeholder="例如：锁定左侧人物的脸；服装以全身图为准；所有镜头保持同一发型。" />
-          </label>
+          </div>
         </>
       )}
       {node.type === 'video' && (
         <>
-          <label className="block text-[11px] text-mist-300">
-            节点内补充提示词（可选）
+          <div className="block text-[11px] text-mist-300">
+            <div className="flex items-center justify-between gap-2">
+              <span>节点内补充提示词（可选）</span>
+              <IdeaButton
+                kind="videoPrompt"
+                busy={ideaBusy}
+                onRun={() => writeIdea('videoPrompt', {
+                  existing: textOf(data.prompt),
+                  hint: upstream,
+                  aspect: data.size,
+                  duration: data.duration,
+                  apply: (text) => patch({ prompt: text }),
+                })}
+              />
+            </div>
             <textarea value={data.prompt || ''} onChange={(e) => patch({ prompt: e.target.value })} rows={5} className="mt-1.5 w-full resize-y rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-[12px] leading-relaxed outline-none focus:border-brand-500" />
-          </label>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[11px] text-mist-300">时长
               <select value={data.duration || 5} onChange={(e) => patch({ duration: Number(e.target.value) })} className="mt-1.5 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 py-2 text-[12px]">
@@ -844,6 +918,21 @@ export default function Canvas() {
   };
 
   const updateNode = (id, data) => setNodes((items) => items.map((node) => node.id === id ? { ...node, data: { ...node.data, ...data } } : node));
+
+  // 汇总连到某节点上的文本，作为 AI 写作的上下文，避免凭空发挥
+  const upstreamText = useCallback((nodeId) => {
+    if (!nodeId) return '';
+    return edges
+      .filter((edge) => edge.target === nodeId)
+      .map((edge) => {
+        const source = nodes.find((item) => item.id === edge.source);
+        return String(source?.data?.content || source?.data?.prompt || '').trim();
+      })
+      .filter(Boolean)
+      .join('；')
+      .slice(0, 600);
+  }, [edges, nodes]);
+
   const updateClip = (edgeId, data) => setEdges((items) => items.map((edge) => edge.id === edgeId
     ? { ...edge, data: { ...(edge.data || {}), ...data } }
     : edge));
@@ -1181,7 +1270,7 @@ export default function Canvas() {
             uploadBusy={uploadBusy} onUpload={uploadImage} onUploadAudio={uploadAudio}
             onRun={run} runBusy={runBusy} onRunAi={runAiNode} aiBusy={aiBusy}
             geminiMeta={geminiMeta} onExportStoryboard={exportStoryboard} exportBusy={exportBusy}
-            onUpdateClip={updateClip} onMoveClip={moveClip}
+            onUpdateClip={updateClip} onMoveClip={moveClip} upstreamText={upstreamText}
           />
           {latestRun && (
             <div className="mx-4 mb-4 rounded-xl border border-ink-600 bg-ink-900 p-3 text-[10px] text-mist-300">

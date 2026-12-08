@@ -9,6 +9,7 @@ import { clsx } from 'clsx';
 import { api, fmtAgo } from '../lib/api.js';
 import { useAuth } from '../store/auth.jsx';
 import { Badge, Button, Modal, Select, useToast } from '../components/ui.jsx';
+import { IdeaButton, useIdeaWriter } from '../components/IdeaButton.jsx';
 import QueueDrawer from '../components/QueueDrawer.jsx';
 import ParamsPanel, { buildExtra, PARAM_DEFAULTS } from '../components/ParamsPanel.jsx';
 
@@ -25,6 +26,7 @@ const LEGACY_PROJECTS_KEY = 'xm_projects';
 export default function Create() {
   const { user, refresh } = useAuth();
   const toast = useToast();
+  const { busy: ideaBusy, write: writeIdea } = useIdeaWriter();
   const nav = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -266,6 +268,19 @@ export default function Create() {
     } finally {
       setBusy(false);
     }
+  };
+
+  /* ---------- 基于当前提示词增强（保留原意扩写） ---------- */
+  const enhancePrompt = () => {
+    if (prompt.trim().length < 2) return toast('先在输入框写点内容，再点提示词增强', 'error');
+    return writeIdea('enhance', {
+      existing: prompt.trim(),
+      hint: currentProjectObj?.name || '',
+      mode: createMode,
+      aspect: size,
+      duration: createMode === 'video' ? duration : 0,
+      apply: setPrompt,
+    });
   };
 
   const clearFailed = async () => {
@@ -578,6 +593,33 @@ export default function Create() {
                 />
 
                 <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] text-mist-400">
+                      {createMode === 'video' ? '视频提示词' : '画面提示词'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <IdeaButton
+                        kind={createMode === 'video' ? 'videoPrompt' : 'imagePrompt'}
+                        busy={ideaBusy}
+                        label={createMode === 'video' ? 'AI 写视频提示词' : 'AI 写画面提示词'}
+                        onRun={() => writeIdea(createMode === 'video' ? 'videoPrompt' : 'imagePrompt', {
+                          existing: prompt,
+                          hint: currentProjectObj?.name || '',
+                          aspect: size,
+                          duration: createMode === 'video' ? duration : 0,
+                          apply: setPrompt,
+                        })}
+                      />
+                      <IdeaButton
+                        kind="enhance"
+                        icon={Sparkles}
+                        busy={ideaBusy}
+                        label="提示词增强"
+                        title="在现有提示词基础上扩充细节，保留原本的题材与意图"
+                        onRun={enhancePrompt}
+                      />
+                    </div>
+                  </div>
                   {refs.length > 0 && (
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       {refs.map((r, i) => (

@@ -6,6 +6,7 @@ import {
 import { clsx } from 'clsx';
 import { api } from '../lib/api.js';
 import { Badge, Button, Field, Input, Select, Textarea, useToast } from '../components/ui.jsx';
+import { IdeaButton, useIdeaWriter } from '../components/IdeaButton.jsx';
 
 const RATIOS = ['9:16', '16:9', '1:1', '3:4', '4:3'];
 const QUICK_SCENES = [
@@ -17,6 +18,7 @@ const QUICK_SCENES = [
 
 export default function GeminiStudio() {
   const toast = useToast();
+  const { busy: ideaBusy, write: writeIdea } = useIdeaWriter();
   const nav = useNavigate();
   const inputRef = useRef(null);
   const [meta, setMeta] = useState(null);
@@ -192,7 +194,17 @@ export default function GeminiStudio() {
       ) : tab === 'prompt' ? (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,450px)_1fr]">
           <section className="card space-y-4 p-5">
-            <Field label="核心创意或关键词" hint="描述人物、场景、动作或想传达的情绪即可">
+            <Field
+              label="核心创意或关键词"
+              hint="描述人物、场景、动作或想传达的情绪即可"
+              extra={(
+                <IdeaButton
+                  kind="theme"
+                  busy={ideaBusy}
+                  onRun={() => writeIdea('theme', { existing: keywords, provider, apply: setKeywords })}
+                />
+              )}
+            >
               <Textarea
                 rows={5}
                 value={keywords}
@@ -218,7 +230,14 @@ export default function GeminiStudio() {
                 </div>
               )}
             >
-              <Input value={style} onChange={(e) => setStyle(e.target.value)} />
+              <div className="flex items-center gap-2">
+                <Input className="flex-1" value={style} onChange={(e) => setStyle(e.target.value)} />
+                <IdeaButton
+                  kind="style"
+                  busy={ideaBusy}
+                  onRun={() => writeIdea('style', { hint: keywords, existing: style, provider, apply: setStyle })}
+                />
+              </div>
             </Field>
 
             <Field label="参考提示词模板（可选）" hint="AI 会拆解其段落结构与专业度，不会生搬硬套原内容">
@@ -313,7 +332,19 @@ export default function GeminiStudio() {
       ) : (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,450px)_1fr]">
           <section className="card space-y-4 p-5">
-            <Field label="角色定妆 / 首帧画面描述" hint="越具体地描述面部特征、发型、服装材质与环境光，出图越稳定">
+            <Field
+              label="角色定妆 / 首帧画面描述"
+              hint="越具体地描述面部特征、发型、服装材质与环境光，出图越稳定"
+              extra={(
+                <IdeaButton
+                  kind="imagePrompt"
+                  busy={ideaBusy}
+                  onRun={() => writeIdea('imagePrompt', {
+                    hint: keywords || style, existing: imagePrompt, provider, aspect: ratio, apply: setImagePrompt,
+                  })}
+                />
+              )}
+            >
               <Textarea
                 rows={9}
                 value={imagePrompt}

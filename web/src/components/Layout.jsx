@@ -16,7 +16,7 @@ const NAV = [
   { to: '/director', label: '自动导演', sub: '分镜 · 配音 · 一键成片', icon: Clapperboard, badge: 'PRO' },
   { to: '/canvas', label: '无限画布', sub: 'DAG 节点编排与剪辑', icon: Workflow },
   { to: '/gemini', label: 'AI 创作台', sub: '提示词扩写 · 角色定妆', icon: Bot },
-  { to: '/accounts', label: '账号矩阵', sub: 'Muse 账号池与独立代理', icon: KeyRound },
+  { to: '/accounts', label: '账号矩阵', sub: 'Muse 账号池与独立代理', icon: KeyRound, adminOnly: true },
 ];
 
 export default function Layout() {
@@ -42,8 +42,9 @@ export default function Layout() {
     setMobileOpen(false);
   }, [loc.pathname]);
 
-  // 账号池额度：路由切换与定时刷新
+  // 账号池额度：仅管理员需要看，路由切换与定时刷新
   useEffect(() => {
+    if (user?.role !== 'admin') return undefined;
     let alive = true;
     const load = () => api.accounts()
       .then((d) => { if (alive) setQuota(d.summary); })
@@ -51,7 +52,7 @@ export default function Layout() {
     load();
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
-  }, [loc.pathname]);
+  }, [loc.pathname, user?.role]);
 
   // 全局 ⌘K / Ctrl+K 命令面板快捷键
   useEffect(() => {
@@ -66,7 +67,10 @@ export default function Layout() {
   }, []);
 
   const navItems = useMemo(
-    () => [...NAV, ...(user?.role === 'admin' ? [{ to: '/admin', label: '系统管理', sub: '模型路由 · 全局设置', icon: Settings2 }] : [])],
+    () => [
+      ...NAV.filter((item) => !item.adminOnly || user?.role === 'admin'),
+      ...(user?.role === 'admin' ? [{ to: '/admin', label: '系统管理', sub: '模型路由 · 全局设置', icon: Settings2 }] : []),
+    ],
     [user?.role],
   );
 
@@ -207,45 +211,47 @@ export default function Layout() {
               <span className="text-[10.5px] text-mist-400">积分</span>
             </div>
 
-            {/* 账号池实时健康度 */}
-            <button
-              onClick={() => nav('/accounts')}
-              title={
-                quota?.usable
-                  ? `可用账号 ${quota.usable}/${quota.total}` +
-                    (quota.weeklyLeftPct != null ? ` · 周额度剩余 ${quota.weeklyLeftPct}%` : '') +
-                    (quota.weeklyReset ? ` · ${quota.weeklyReset} 重置` : '')
-                  : '还没有可用账号，点这里导入 Muse 账号'
-              }
-              className={clsx(
-                'flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition',
-                quota?.usable
-                  ? 'border-ink-700/90 bg-ink-900/60 hover:border-brand-500/50'
-                  : 'border-amber-500/40 bg-amber-500/10 hover:border-amber-400',
-              )}
-            >
-              {quota?.usable ? (
-                <>
-                  <span className="h-2 w-2 rounded-full bg-brand-400 pulse-dot" />
-                  <span className="font-mono text-[11.5px] text-mist-200">
-                    {quota.usable} 号在线
-                  </span>
-                  {quota.weeklyLeftPct != null && (
-                    <>
-                      <span className="text-[10px] text-mist-500">·</span>
-                      <span className="font-mono text-[11.5px] font-semibold text-brand-300">
-                        {quota.weeklyLeftPct}%
-                      </span>
-                    </>
-                  )}
-                </>
-              ) : (
-                <>
-                  <AlertTriangle size={12} className="text-amber-400" />
-                  <span className="text-[11.5px] text-amber-300">未接账号</span>
-                </>
-              )}
-            </button>
+            {/* 账号池实时健康度（账号矩阵仅管理员可见） */}
+            {user?.role === 'admin' && (
+              <button
+                onClick={() => nav('/accounts')}
+                title={
+                  quota?.usable
+                    ? `可用账号 ${quota.usable}/${quota.total}` +
+                      (quota.weeklyLeftPct != null ? ` · 周额度剩余 ${quota.weeklyLeftPct}%` : '') +
+                      (quota.weeklyReset ? ` · ${quota.weeklyReset} 重置` : '')
+                    : '还没有可用账号，点这里导入 Muse 账号'
+                }
+                className={clsx(
+                  'flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition',
+                  quota?.usable
+                    ? 'border-ink-700/90 bg-ink-900/60 hover:border-brand-500/50'
+                    : 'border-amber-500/40 bg-amber-500/10 hover:border-amber-400',
+                )}
+              >
+                {quota?.usable ? (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-brand-400 pulse-dot" />
+                    <span className="font-mono text-[11.5px] text-mist-200">
+                      {quota.usable} 号在线
+                    </span>
+                    {quota.weeklyLeftPct != null && (
+                      <>
+                        <span className="text-[10px] text-mist-500">·</span>
+                        <span className="font-mono text-[11.5px] font-semibold text-brand-300">
+                          {quota.weeklyLeftPct}%
+                        </span>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle size={12} className="text-amber-400" />
+                    <span className="text-[11.5px] text-amber-300">未接账号</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               onClick={() => setLight((v) => !v)}

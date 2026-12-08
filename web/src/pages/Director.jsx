@@ -2,11 +2,12 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Clapperboard, ImagePlus, Layers, Loader2, Play, RefreshCw, RotateCcw, Sparkles, Workflow, X,
-  Volume2, Subtitles, Music, Plus, Trash2, ChevronUp, ChevronDown, CheckCircle2, Square, Zap, Link2, Film, Download, Wand2,
+  Volume2, Subtitles, Music, Plus, Trash2, ChevronUp, ChevronDown, CheckCircle2, Square, Zap, Link2, Film, Download,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import { api, fmtAgo } from '../lib/api.js';
 import { Badge, Button, Field, Input, Select, Textarea, useToast } from '../components/ui.jsx';
+import { IdeaButton, useIdeaWriter } from '../components/IdeaButton.jsx';
 
 const ACTIVE = new Set(['planning', 'running', 'assembling']);
 const QUEUED = new Set(['queued']);
@@ -71,37 +72,9 @@ function Section({ step, title, desc, first = false, extra, children }) {
   );
 }
 
-const IDEA_LABEL = {
-  theme: '创作方向',
-  keywords: '意象关键词',
-  character: '人物外观',
-  style: '摄影风格',
-};
-
-function IdeaButton({ kind, busy, label = 'AI 生成', onRun }) {
-  const loading = busy === kind;
-  return (
-    <button
-      type="button"
-      onClick={() => onRun(kind)}
-      disabled={!!busy}
-      title={`让 AI 写出${IDEA_LABEL[kind] || '内容'}`}
-      className={clsx(
-        'inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition',
-        loading
-          ? 'border-brand-400/60 bg-brand-500/15 text-brand-300'
-          : 'border-ink-600/80 bg-ink-900/50 text-mist-300 hover:border-brand-500/50 hover:text-brand-300',
-        busy && !loading && 'cursor-not-allowed opacity-45',
-      )}
-    >
-      {loading ? <Loader2 size={11} className="animate-spin" /> : <Wand2 size={11} />}
-      {loading ? '生成中' : label}
-    </button>
-  );
-}
-
 export default function Director() {
   const toast = useToast();
+  const { busy: ideaBusy, write: writeIdea } = useIdeaWriter();
   const [searchParams, setSearchParams] = useSearchParams();
   const [mode, setMode] = useState('single'); // single | batch
   const [form, setForm] = useState({
@@ -133,7 +106,6 @@ export default function Director() {
   const [bgmUploading, setBgmUploading] = useState(false);
   const [refPrompt, setRefPrompt] = useState('');
   const [generating, setGenerating] = useState(false);
-  const [ideaBusy, setIdeaBusy] = useState('');
   const [providers, setProviders] = useState([]);
   const [styles, setStyles] = useState([]);
   const [presets, setPresets] = useState({ stories: [], shots: [], characters: [], voices: [] });
@@ -155,29 +127,22 @@ export default function Director() {
 
   // 让 AI 就地写出创意字段
   const genIdea = useCallback(
-    async (kind, apply, source = form.direction) => {
-      if (ideaBusy) return;
+    (kind, apply, source = form.direction) => {
       const direction = source.trim();
-      setIdeaBusy(kind);
-      try {
-        const payload = { kind, provider: form.provider || undefined };
-        if (kind === 'theme') {
-          payload.existing = direction;
-        } else {
-          payload.hint = [direction, form.keywords.trim()].filter(Boolean).join('，') || '真实生活流短片';
-        }
-        const out = await api.generateIdea(payload);
-        const text = String(out?.text || '').trim();
-        if (!text) throw new Error('AI 没有返回内容');
-        apply(text);
-        toast(`AI 已写出${IDEA_LABEL[kind] || '内容'}`, 'ok');
-      } catch (error) {
-        toast(error.message || 'AI 生成失败', 'error');
-      } finally {
-        setIdeaBusy('');
+      const payload = {
+        apply,
+        provider: form.provider || undefined,
+        aspect: form.size,
+        duration: form.totalSeconds,
+      };
+      if (kind === 'theme') {
+        payload.existing = direction;
+      } else {
+        payload.hint = [direction, form.keywords.trim()].filter(Boolean).join('，') || '真实生活流短片';
       }
+      return writeIdea(kind, payload);
     },
-    [ideaBusy, form.direction, form.keywords, form.provider, toast],
+    [form.direction, form.keywords, form.provider, writeIdea],
   );
 
   // 接收来自其他工作台的草稿流转

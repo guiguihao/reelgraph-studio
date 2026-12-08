@@ -1,7 +1,9 @@
 import { Router } from 'express';
-import { requireAuth, requireAdmin, publicUser } from '../auth.js';
 import {
-  db, addCredits, getSettings, setSetting, upsertAccount, getSecretSetting, setSecretSetting,
+  requireAuth, requireAdmin, publicUser, createUser, findUserByEmail,
+} from '../auth.js';
+import {
+  db, addCredits, getSetting, getSettings, setSetting, upsertAccount, getSecretSetting, setSecretSetting,
 } from '../db.js';
 import * as muse from '../muse.js';
 import * as gemini from '../gemini.js';
@@ -35,6 +37,37 @@ r.get('/users', (req, res) => {
     ? db.prepare('SELECT * FROM users WHERE email LIKE ? ORDER BY created_at DESC LIMIT 200').all(`%${q}%`)
     : db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT 200').all();
   res.json({ users: rows.map(publicUser) });
+});
+
+r.post('/users', (req, res) => {
+  const { email, password, name, role } = req.body || {};
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email).trim())) {
+    return res.status(400).json({ error: '邮箱格式不正确' });
+  }
+  if (!password || String(password).length < 6) {
+    return res.status(400).json({ error: '密码至少 6 位' });
+  }
+  if (findUserByEmail(email)) return res.status(409).json({ error: '该邮箱已注册' });
+
+  const rawCredits = req.body?.credits;
+  const hasCredits = rawCredits !== undefined && rawCredits !== null && rawCredits !== '';
+  const gift = hasCredits ? Number(rawCredits) : null;
+  if (hasCredits && (!Number.isFinite(gift) || gift < 0)) {
+    return res.status(400).json({ error: '初始积分必须是不小于 0 的数字' });
+  }
+
+  // 建号本身不带积分，赠送单独记账，避免与站点默认赠送混淆
+  const user = createUser({
+    email: String(email).trim(),
+    password,
+    name: name ? String(name).trim() : null,
+    role: role === 'admin' ? 'admin' : 'user',
+    credits: 0,
+  });
+  const amount = gift === null ? Number(getSetting('signupCredits') || 0) : gift;
+  if (amount > 0) addCredits(user.id, amount, gift === null ? '注册赠送' : '管理员开通');
+
+  res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)) });
 });
 
 r.patch('/users/:id', (req, res) => {
