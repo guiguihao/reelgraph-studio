@@ -123,6 +123,52 @@ def _sniff_mime(data: bytes) -> str | None:
     return None
 
 
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """读 PNG / JPEG / WebP 文件头里的像素尺寸；解析不了返回 None。
+
+    只用于如实上报交付分辨率，避免把 DOM 里展示档的 naturalWidth 当成原图尺寸。
+    """
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+            return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            chunk = data[12:16]
+            if chunk == b"VP8X" and len(data) >= 30:
+                # canvas width/height 各占 24 位，存的是实际值减一
+                return (int.from_bytes(data[24:27], "little") + 1,
+                        int.from_bytes(data[27:30], "little") + 1)
+            if chunk == b"VP8L" and len(data) >= 25:
+                bits = int.from_bytes(data[21:25], "little")
+                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+            if chunk == b"VP8 ":
+                mark = data.find(b"\x9d\x01\x2a", 20, 64)
+                if mark != -1 and len(data) >= mark + 7:
+                    return (int.from_bytes(data[mark + 3:mark + 5], "little") & 0x3FFF,
+                            int.from_bytes(data[mark + 5:mark + 7], "little") & 0x3FFF)
+        if data[:2] == b"\xff\xd8":
+            pos = 2
+            while pos + 4 <= len(data):
+                if data[pos] != 0xFF:
+                    pos += 1
+                    continue
+                marker = data[pos + 1]
+                if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+                    pos += 2
+                    continue
+                seg = int.from_bytes(data[pos + 2:pos + 4], "big")
+                # SOF0-3 / SOF5-7 / SOF9-11 / SOF13-15 带帧尺寸
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                              0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF) and pos + 9 <= len(data):
+                    return (int.from_bytes(data[pos + 7:pos + 9], "big"),
+                            int.from_bytes(data[pos + 5:pos + 7], "big"))
+                if seg < 2:
+                    return None
+                pos += 2 + seg
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def _mp4_duration(data: bytes) -> float | None:
     """读 mp4/mov 的 moov/mvhd 时长（秒）；解析不了返回 None。"""
     def boxes(start: int, end: int):
@@ -971,6 +1017,25 @@ class MuseEngine:
     _ATT_JS = (
         "(function(){"
         "var list = []; var seen = new Set();"
+        # 站点把成品按 <img srcset> 分档下发时，currentSrc 只会命中聊天窗口宽度那一档
+        # （实测 498x280），所以这里取 srcset 里声明的最大候选拿原图。
+        "function bestSrc(img){"
+        "  if(!img) return '';"
+        "  var cur = img.currentSrc || img.src || '';"
+        "  var ss = (img.getAttribute && img.getAttribute('srcset')) || '';"
+        "  if(!ss) return cur;"
+        "  var best = '', score = -1;"
+        "  ss.split(',').forEach(function(part){"
+        "    var bits = part.trim().split(/\\s+/);"
+        "    var u = bits[0] || ''; var d = (bits[1] || '').toLowerCase();"
+        "    if(!u) return;"
+        "    var s = 0; var m = d.match(/^(\\d+(?:\\.\\d+)?)w$/);"
+        "    if(m) s = parseFloat(m[1]);"
+        "    else { m = d.match(/^(\\d+(?:\\.\\d+)?)x$/); if(m) s = parseFloat(m[1]) * 1000; }"
+        "    if(s > score){ score = s; best = u; }"
+        "  });"
+        "  return best || cur;"
+        "}"
         "function addEl(el, tid){"
         "  if(!el || seen.has(el)) return;"
         "  seen.add(el);"
@@ -979,7 +1044,7 @@ class MuseEngine:
         "  var img = el.querySelector('img') || (el.tagName === 'IMG' ? el : null);"
         "  var isVid = (tid || '').includes('video') || !!v;"
         "  var primary = isVid ? (v || img) : (img || v);"
-        "  var src = primary ? (primary.currentSrc || primary.src || '') : '';"
+        "  var src = isVid ? (primary ? (primary.currentSrc || primary.src || '') : '') : bestSrc(img || v);"
         "  if(src && !seen.has(src)){"
         "    seen.add(src);"
         "    list.push({"
@@ -987,8 +1052,9 @@ class MuseEngine:
         "      hasVideo: !!v,"
         "      hasImg: !!img,"
         "      src: src,"
+        "      curSrc: primary ? (primary.currentSrc || primary.src || '') : '',"
         "      vSrc: v ? (v.currentSrc || v.src || '') : '',"
-        "      iSrc: img ? (img.currentSrc || img.src || '') : '',"
+        "      iSrc: img ? bestSrc(img) : '',"
         "      w: primary ? (primary.videoWidth || primary.naturalWidth || 0) : 0,"
         "      h: primary ? (primary.videoHeight || primary.naturalHeight || 0) : 0"
         "    });"
@@ -1571,7 +1637,12 @@ class MuseEngine:
         # never click an unrelated/global button that can return the upload.
         clicked = self.page.js("""(function(src){
             var media=[...document.querySelectorAll('img,video')]
-                .find(m=>(m.currentSrc||m.src||'')===src);
+                .find(function(m){
+                    var cur=m.currentSrc||m.src||'';
+                    if(cur===src) return true;
+                    var ss=(m.getAttribute&&m.getAttribute('srcset'))||'';
+                    return ss.indexOf(src)!==-1;
+                });
             var node=media && media.closest('[data-testid^="hatch-chat-attachment-presentation-"]');
             if(!node) return 'none';
             node=node.closest('[class*="group/widget-presentation"]')||node;
@@ -1593,6 +1664,30 @@ class MuseEngine:
                 if os.path.getsize(p) > 0:
                     return p
         return None
+
+    def _upgrade_image(self, current: bytes, src: str) -> tuple[bytes, str] | None:
+        """页面给的可能只是聊天窗口那档展示图：点站点自带的下载拿原图，像素更大才替换。
+
+        下载按钮不存在时 `_download_fallback` 会立刻返回 None，不会拖慢正常出图。
+        """
+        got = self._download_fallback(src, timeout=45)
+        if not got:
+            return None
+        try:
+            with open(got, "rb") as f:
+                bigger = f.read()
+        finally:
+            try:
+                os.remove(got)
+            except OSError:
+                pass
+        want = image_size(bigger)
+        have = image_size(current)
+        if not want:
+            return None
+        if have and want[0] * want[1] <= have[0] * have[1]:
+            return None
+        return bigger, _sniff_mime(bigger) or "image/webp"
 
     def _normalize_image(self, img: str) -> tuple[str, str]:
         """Normalize one reference file (image/video/audio/document) and enforce
@@ -1868,10 +1963,21 @@ class MuseEngine:
 
             data = mime = url = None
             selected_src = (att.get("vSrc") if expect == "video" else None) or att.get("src") or ""
-            try:
-                data, mime, url = self.extract_bytes(selected_src, expect=expect)
-            except Exception:  # noqa: BLE001
-                self._debug_dump("extract-fail")
+            # srcset 最大候选可能不被站点接受，失败时回退到页面当前显示的那一档
+            sources = [selected_src]
+            cur_src = att.get("curSrc") or ""
+            if cur_src and cur_src not in sources:
+                sources.append(cur_src)
+            for candidate in sources:
+                if not candidate:
+                    continue
+                try:
+                    data, mime, url = self.extract_bytes(candidate, expect=expect)
+                    selected_src = candidate
+                    break
+                except Exception:  # noqa: BLE001
+                    data = mime = url = None
+                    self._debug_dump("extract-fail")
 
             if data and hashlib.sha256(data).hexdigest() in upload_hashes:
                 log.warning("命中的附件是本次上传的参考素材，忽略并继续等待: %s", selected_src[:80])
@@ -1881,17 +1987,36 @@ class MuseEngine:
 
             if data:
                 ext = self._pick_ext(mime, url, expect)
+                kind = "video" if ext in (".mp4", ".webm", ".mov") else "image"
+                if expect == "video" and kind != "video":
+                    raise MuseGenerationError(f"期望生成视频，但提取成品类型为图片 ({ext})，拒绝以图片冒充视频交付")
+                if kind == "image":
+                    current = image_size(data)
+                    # 498x280 这类尺寸说明拿到的是聊天窗口展示档，尝试下载原图替换
+                    if not current or max(current) < 700:
+                        upgraded = self._upgrade_image(data, selected_src)
+                        if upgraded:
+                            data, mime = upgraded
+                            ext = self._pick_ext(mime, selected_src, expect)
+                            bigger = image_size(data)
+                            if bigger:
+                                log.info("展示档 %s 已替换为站点原图 %sx%s %.1fKB",
+                                         "x".join(map(str, current)) if current else "?",
+                                         bigger[0], bigger[1], len(data) / 1024)
                 name = f"{uuid.uuid4().hex}{ext}"
                 dst = os.path.join(self.cfg.media_dir, name)
                 with open(dst, "wb") as f:
                     f.write(data)
-                kind = "video" if ext in (".mp4", ".webm", ".mov") else "image"
-                if expect == "video" and kind != "video":
-                    raise MuseGenerationError(f"期望生成视频，但提取成品类型为图片 ({ext})，拒绝以图片冒充视频交付")
+                w, h = att.get("w"), att.get("h")
+                if kind == "image":
+                    # DOM 里的 naturalWidth 是展示档尺寸，交付分辨率以实际字节为准
+                    actual = image_size(data)
+                    if actual:
+                        w, h = actual
                 return {"path": dst, "filename": name, "size": len(data), "ext": ext, "mime": mime,
                         "kind": kind,
                         "via": "blob", "attachment": att.get("tid"),
-                        "w": att.get("w"), "h": att.get("h")}
+                        "w": w, "h": h}
 
             path = self._download_fallback(selected_src)
             if not path:
