@@ -1665,11 +1665,112 @@ class MuseEngine:
                     return p
         return None
 
-    def _upgrade_image(self, current: bytes, src: str) -> tuple[bytes, str] | None:
-        """页面给的可能只是聊天窗口那档展示图：点站点自带的下载拿原图，像素更大才替换。
+    # 聊天窗只给 498 宽的展示档，原图（实测 2048x1152）只在成品查看器里加载。
+    _OPEN_VIEWER_JS = r"""
+    (function(src){
+      var media=[...document.querySelectorAll('img')].filter(function(m){
+        var cur=m.currentSrc||m.src||'';
+        if(cur===src) return true;
+        var ss=(m.getAttribute&&m.getAttribute('srcset'))||'';
+        return ss.indexOf(src)!==-1;
+      });
+      var m=media[media.length-1];
+      if(!m) return 'no-media';
+      var node=m.closest('[data-testid^="hatch-chat-attachment-presentation-"]')||m.parentElement;
+      var scope=node?(node.closest('[class*="widget-presentation"]')||node):document;
+      var b=[...scope.querySelectorAll('button,[role=button]')].find(function(x){
+        var al=x.getAttribute('aria-label')||'';
+        return /open (?:generated )?(?:image|video|media)|open original|打开生成|查看原图/i.test(al);
+      });
+      if(!b) return 'no-open-button';
+      b.click();
+      return 'ok';
+    })(%s)
+    """
 
-        下载按钮不存在时 `_download_fallback` 会立刻返回 None，不会拖慢正常出图。
+    _LARGE_IMG_JS = r"""
+    (function(minW,minH){
+      var out=[];
+      [...document.querySelectorAll('img')].forEach(function(i){
+        var u=i.currentSrc||i.src||'';
+        if(u && i.naturalWidth>=minW && i.naturalHeight>=minH)
+          out.push({src:u,w:i.naturalWidth,h:i.naturalHeight});
+      });
+      return out;
+    })
+    """
+
+    def _large_images(self, min_w: int = 1024, min_h: int = 512) -> list:
+        """页面上所有「大图」的 blob/src 与真实像素尺寸。"""
+        try:
+            got = self.page.js("%s(%d, %d)" % (self._LARGE_IMG_JS, min_w, min_h))
+        except Exception:  # noqa: BLE001
+            return []
+        return got if isinstance(got, list) else []
+
+    def _close_image_viewer(self):
+        """查看器打开后必须关掉，避免遮挡后续的 DOM 查询。"""
+        try:
+            if self.page.js(
+                    "(function(){"
+                    "var b=[...document.querySelectorAll('button[aria-label=\"Close\" i]')]"
+                    ".filter(function(x){return x.offsetParent!==null;});"
+                    "if(!b.length) return false;b[b.length-1].click();return true;})()"):
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            for kind in ("keyDown", "keyUp"):
+                self.page.send("Input.dispatchKeyEvent", {
+                    "type": kind, "key": "Escape", "code": "Escape",
+                    "windowsVirtualKeyCode": 27, "nativeVirtualKeyCode": 27})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _upgrade_via_viewer(self, src: str, have: tuple[int, int] | None):
+        """点开成品查看器，取它加载的原图字节（blob 同源可直接 fetch）。"""
+        if not src:
+            return None
+        try:
+            before = {i.get("src") for i in self._large_images()}
+            if self.page.js(self._OPEN_VIEWER_JS % json.dumps(src)) != "ok":
+                return None
+            picked = None
+            deadline = time.time() + 30
+            while time.time() < deadline:
+                for item in self._large_images():
+                    if not item.get("src") or item["src"] in before:
+                        continue
+                    if have and item["w"] * item["h"] <= have[0] * have[1]:
+                        continue
+                    picked = item
+                    break
+                if picked:
+                    break
+                time.sleep(1)
+            if not picked:
+                return None
+            data, mime, _ = self.extract_bytes(picked["src"], expect="image")
+        except Exception:  # noqa: BLE001
+            return None
+        finally:
+            self._close_image_viewer()
+        want = image_size(data)
+        if not want:
+            return None
+        if have and want[0] * want[1] <= have[0] * have[1]:
+            return None
+        return data, _sniff_mime(data) or mime or "image/webp"
+
+    def _upgrade_image(self, current: bytes, src: str) -> tuple[bytes, str] | None:
+        """聊天窗只给展示档：先开成品查看器拿原图，再退回站点自带的下载按钮。
+
+        都不会拖慢正常出图：拿不到原图时直接沿用展示档字节。
         """
+        have = image_size(current)
+        upgraded = self._upgrade_via_viewer(src, have)
+        if upgraded:
+            return upgraded
         got = self._download_fallback(src, timeout=45)
         if not got:
             return None
@@ -1682,7 +1783,6 @@ class MuseEngine:
             except OSError:
                 pass
         want = image_size(bigger)
-        have = image_size(current)
         if not want:
             return None
         if have and want[0] * want[1] <= have[0] * have[1]:
