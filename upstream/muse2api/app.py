@@ -1217,6 +1217,8 @@ def models(_=Depends(auth)):
 def _image_response(req: ImageRequest, res: dict) -> dict:
     item = {"revised_prompt": req.prompt, "url": media_url(res["filename"]),
             "size": req.size or "auto", "kind": res["kind"], "bytes": res["size"]}
+    if res.get("w") and res.get("h"):
+        item["width"], item["height"] = res["w"], res["h"]
     if req.response_format == "b64_json":
         fpath = res.get("path") or os.path.join(CFG.media_dir, res["filename"])
         with open(fpath, "rb") as f:
@@ -1293,11 +1295,14 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                 on_progress=lambda p: store.update_task(tid, progress=p),
                 on_acquired=_on_acquired)
             # Store only media metadata, not large base64 payloads or reference credentials.
+            meta = {**{k: res[k] for k in ("filename", "size", "kind")},
+                    "url": media_url(res["filename"])}
+            if res.get("w") and res.get("h"):
+                meta["width"], meta["height"] = res["w"], res["h"]
             store.update_task(tid, status="completed", progress=100, account=acc_id,
                               elapsed=round(time.time() - timing["t0"], 1),
                               url=media_url(res["filename"]),
-                              result={**{k: res[k] for k in ("filename", "size", "kind")},
-                                      "url": media_url(res["filename"])})
+                              result=meta)
         except Exception as exc:  # noqa: BLE001
             store.update_task(tid, status="failed", error=str(exc),
                               elapsed=round(time.time() - timing["t0"], 1))
