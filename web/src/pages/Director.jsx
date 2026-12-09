@@ -382,9 +382,13 @@ export default function Director() {
     });
   };
 
-  /* ---------- 启动生产（若有 plan 则原样锁定投产！） ---------- */
+  /* ---------- 启动生产：提交即返回，规划与出片交给后台 ---------- */
+  const submittingRef = useRef(0);
   const start = async (useConfirmedPlan = true) => {
     if (form.direction.trim().length < 2) return toast('请先填写创作方向', 'error');
+    // 接口现在毫秒级返回，加一道 2.5s 防抖避免连点提交出两条生产
+    if (Date.now() - submittingRef.current < 2500) return toast('刚提交过，正在入队…', 'info');
+    submittingRef.current = Date.now();
     setStarting(true);
     try {
       const payload = {
@@ -396,7 +400,7 @@ export default function Director() {
       setCurrent(out.production);
       setPlan(null);
       await loadAll();
-      toast(useConfirmedPlan && plan ? '已按您确认的分镜脚本锁定投产！' : '已启动全自动规划与生产！', 'ok');
+      toast(useConfirmedPlan && plan ? '已按确认分镜提交，后台开始出片' : '已提交，后台自动规划并出片', 'ok');
     } catch (error) {
       toast(error.message, 'error');
     } finally {

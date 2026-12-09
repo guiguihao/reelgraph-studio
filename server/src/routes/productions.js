@@ -3,7 +3,7 @@ import { requireAuth } from '../auth.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  createProduction, planProduction, listProductions, listBatches, getProduction,
+  createProductionQueued, planProduction, listProductions, listBatches, getProduction,
   enqueueBatch, retryProduction, cancelProduction, listProviders, listVoices,
 } from '../director.js';
 import { CFG, MEDIA_DIR } from '../config.js';
@@ -129,12 +129,12 @@ r.get('/batches', requireAuth, (req, res) => {
   res.json({ batches: listBatches(req.user.id) });
 });
 
-r.post('/', requireAuth, async (req, res) => {
+r.post('/', requireAuth, (req, res) => {
   try {
     const brief = normalizeBrief(req.body);
     const customPlan = req.body?.plan && typeof req.body.plan === 'object' ? req.body.plan : null;
-    const production = await createProduction(req.user.id, brief, customPlan);
-    res.status(201).json({ production });
+    const production = createProductionQueued(req.user.id, brief, customPlan);
+    res.status(202).json({ production, queued: true });
   } catch (error) {
     res.status(error.status || 400).json({ error: error.message });
   }

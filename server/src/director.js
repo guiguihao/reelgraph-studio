@@ -573,6 +573,11 @@ export async function beginProduction(id) {
       doc = planned.doc;
     }
 
+    // 异步投产下用户可能在规划期间就点了取消：别再把已取消的任务拉起工作流
+    if (!stillPlanning(id)) {
+      return shapeProduction(db.prepare('SELECT * FROM productions WHERE id = ?').get(id));
+    }
+
     patchProduction(id, { plan_json: JSON.stringify(plan), status: 'running', stage: '提交工作流' });
 
     const canvasId = uid('cv_');
@@ -581,6 +586,14 @@ export async function beginProduction(id) {
     ).run(canvasId, row.user_id, `自动导演 · ${plan.title}`, JSON.stringify(doc), 1, now(), now());
 
     const run = await startCanvasRunForUser(canvasId, row.user_id, {});
+    // 拉起工作流期间也可能被取消，这时把刚建好的 run 一并撤掉
+    const after = db.prepare('SELECT status FROM productions WHERE id = ?').get(id);
+    if (!after || after.status !== 'running') {
+      if (run?.id) {
+        try { cancelCanvasRunForUser(run.id, row.user_id); } catch { /* ignore */ }
+      }
+      return shapeProduction(db.prepare('SELECT * FROM productions WHERE id = ?').get(id));
+    }
     patchProduction(id, {
       canvas_id: canvasId,
       run_id: run?.id || null,
@@ -619,6 +632,51 @@ export async function createProduction(userId, brief, customPlan = null) {
     ts,
   );
   await beginProduction(id);
+  return shapeProduction(db.prepare('SELECT * FROM productions WHERE id = ?').get(id));
+}
+
+function stillPlanning(id) {
+  const row = db.prepare('SELECT status FROM productions WHERE id = ?').get(id);
+  return !!row && row.status === 'planning';
+}
+
+/** 原子抢占一条排队中的生产：立即启动和调度器只会有一个拿到它 */function claimProduction(id) {
+  const res = db.prepare(
+    "UPDATE productions SET status = 'planning', updated_at = ? WHERE id = ? AND status = 'queued'",
+  ).run(now(), id);
+  return res.changes > 0;
+}
+
+/**
+ * 异步投产：只落库排队就立即返回，分镜规划与出片全部交给后台。
+ * 前端不必等到 LLM 规划、建画布、拉起工作流都完成才拿到响应。
+ */
+export function createProductionQueued(userId, brief, customPlan = null) {
+  const id = uid('pr_');
+  const ts = now();
+  const validatedCustom = customPlan && Array.isArray(customPlan.shots) && customPlan.shots.length
+    ? validatePlan(customPlan, brief)
+    : null;
+  db.prepare(
+    `INSERT INTO productions(id, user_id, brief_json, plan_json, status, stage, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?)`,
+  ).run(
+    id,
+    userId,
+    JSON.stringify(brief),
+    validatedCustom ? JSON.stringify(validatedCustom) : null,
+    'queued',
+    validatedCustom ? '按确认分镜排队' : '排队中',
+    ts,
+    ts,
+  );
+  setImmediate(() => {
+    // 抢不到说明调度器已经接手，避免同一条生产被启动两次
+    if (!claimProduction(id)) return;
+    beginProduction(id).catch((error) => {
+      console.error('[director] 后台启动失败:', id, error.message);
+    });
+  });
   return shapeProduction(db.prepare('SELECT * FROM productions WHERE id = ?').get(id));
 }
 
@@ -664,6 +722,7 @@ export async function tickDirector() {
       "SELECT id FROM productions WHERE status = 'queued' ORDER BY created_at LIMIT ?",
     ).all(slots);
     for (const row of next) {
+      if (!claimProduction(row.id)) continue;
       try {
         await beginProduction(row.id);
       } catch (error) {
